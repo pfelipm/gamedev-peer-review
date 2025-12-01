@@ -1,0 +1,832 @@
+<script>
+    /**
+     * Client-side Logic
+     */
+
+    const app = {
+        state: {
+            userEmail: null,
+            isTeacher: false,
+            config: {},
+            studentData: null,
+            questions: [],
+            groups: [],
+            responses: []
+        },
+
+        init: function () {
+            google.script.run
+                .withSuccessHandler(this.onInitSuccess)
+                .withFailureHandler(this.onError)
+                .getInitialState();
+        },
+
+        onInitSuccess: function (data) {
+            app.state.userEmail = data.userEmail;
+            app.state.isTeacher = data.isTeacher;
+            app.state.config = data.config;
+            app.state.studentData = data.studentData;
+
+            document.getElementById('user-email').textContent = data.userEmail;
+            ui.hideLoading();
+
+            if (data.isTeacher) {
+                teacher.init();
+            } else {
+                if (!data.studentData) {
+                    ui.showToast("You are not registered as a student. Please contact your professor.", 'error');
+                    return;
+                }
+                student.init();
+            }
+        },
+
+        onError: function (error) {
+            ui.hideLoading();
+            ui.showToast("Error: " + error.message, 'error');
+        },
+
+        logout: function () {
+            // In GAS, we can't really "logout", but we can reload or show a message.
+            window.open('https://accounts.google.com/Logout', '_blank');
+        }
+    };
+
+    const ui = {
+        showLoading: () => document.getElementById('loading-view').classList.remove('hidden'),
+        hideLoading: () => document.getElementById('loading-view').classList.add('hidden'),
+
+        showView: (viewId) => {
+            ['teacher-view', 'student-view', 'survey-form-view', 'feedback-results-view'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+            document.getElementById(viewId).classList.remove('hidden');
+        },
+
+        openModal: (id) => {
+            document.getElementById(id).classList.remove('hidden');
+            document.getElementById(id).classList.add('flex');
+        },
+
+        closeModal: (id) => {
+            document.getElementById(id).classList.add('hidden');
+            document.getElementById(id).classList.remove('flex');
+        },
+
+        showToast: (message, type = 'info') => {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+
+            const colors = {
+                success: 'bg-green-500',
+                error: 'bg-red-500',
+                info: 'bg-indigo-600'
+            };
+
+            toast.className = `${colors[type]} text-white px-6 py-4 rounded-xl shadow-lg transform transition-all duration-300 translate-y-10 opacity-0 flex items-center`;
+            toast.innerHTML = `
+      <span class="font-medium">${message}</span>
+      <button onclick="this.parentElement.remove()" class="ml-4 opacity-75 hover:opacity-100">✕</button>
+    `;
+
+            container.appendChild(toast);
+
+            // Animate in
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-10', 'opacity-0');
+            });
+
+            // Auto dismiss
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 5000);
+        }
+    };
+
+    /**
+     * Teacher Logic
+     */
+    const teacher = {
+        init: function () {
+            ui.showView('teacher-view');
+            this.loadDashboard();
+        },
+
+        loadDashboard: function () {
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(this.renderDashboard.bind(this))
+                .withFailureHandler(app.onError)
+                .getTeacherDashboardData();
+        },
+
+        renderDashboard: function (data) {
+            try {
+                console.log("Rendering dashboard with data:", data);
+
+                if (!data) {
+                    throw new Error("Received no data from server. Please check the server logs.");
+                }
+
+                app.state.questions = data.questions || [];
+
+                // Stats
+                document.getElementById('stat-students').textContent = data.students ? data.students.length : 0;
+                document.getElementById('stat-groups').textContent = data.groups ? data.groups.length : 0;
+                document.getElementById('stat-responses').textContent = data.responses ? data.responses.length : 0;
+
+                // Config Toggles
+                if (data.config) {
+                    document.getElementById('toggle-survey-active').checked = !!data.config.surveyActive;
+                    document.getElementById('toggle-show-feedback').checked = !!data.config.showFeedback;
+                    document.getElementById('toggle-allow-self-eval').checked = !!data.config.allowSelfEval;
+                }
+
+                // Render Responses Table
+                const tbody = document.getElementById('responses-table-body');
+                tbody.innerHTML = '';
+                // Show last 50 responses
+                if (data.responses && data.responses.length > 0) {
+                    const recent = data.responses.slice(-50).reverse();
+                    recent.forEach(r => {
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${r.timestamp ? new Date(r.timestamp).toLocaleString() : ''}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${r.reviewerEmail || ''}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${r.targetGroup || ''}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${r.questionId || ''}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">${r.value || ''}</td>
+          `;
+                        tbody.appendChild(tr);
+                    });
+                }
+
+                // Render Questions in Design Tab
+                if (data.questions) {
+                    this.renderQuestionsEditor(data.questions);
+                }
+
+                // Render Groups in Groups Tab
+                if (data.groups) {
+                    app.state.groups = data.groups; // Store groups in app state for student editor dropdown
+                    this.renderGroupsEditor(data.groups);
+                }
+
+                // Render Students in Students Tab
+                if (data.students) {
+                    this.renderStudentsEditor(data.students);
+                }
+
+                ui.hideLoading();
+            } catch (e) {
+                console.error(e);
+                ui.showToast("Error rendering dashboard: " + e.message, 'error');
+                ui.hideLoading();
+            }
+        },
+
+        switchTab: function (tabName) {
+            document.querySelectorAll('.teacher-tab-btn').forEach(btn => {
+                if (btn.dataset.tab === tabName) {
+                    btn.classList.add('border-indigo-500', 'text-indigo-600');
+                    btn.classList.remove('border-transparent', 'text-gray-500');
+                } else {
+                    btn.classList.remove('border-indigo-500', 'text-indigo-600');
+                    btn.classList.add('border-transparent', 'text-gray-500');
+                }
+            });
+
+            document.getElementById('teacher-tab-monitor').classList.add('hidden');
+            document.getElementById('teacher-tab-design').classList.add('hidden');
+            document.getElementById('teacher-tab-groups').classList.add('hidden');
+            document.getElementById('teacher-tab-students').classList.add('hidden');
+            document.getElementById('teacher-tab-' + tabName).classList.remove('hidden');
+        },
+
+        saveConfig: function () {
+            const newConfig = {
+                surveyActive: document.getElementById('toggle-survey-active').checked,
+                showFeedback: document.getElementById('toggle-show-feedback').checked,
+                allowSelfEval: document.getElementById('toggle-allow-self-eval').checked
+            };
+
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(() => {
+                    ui.hideLoading();
+                    ui.showToast('Settings saved!', 'success');
+                })
+                .withFailureHandler(app.onError)
+                .updateConfig(newConfig);
+        },
+
+        renderQuestionsEditor: function (questions) {
+            const container = document.getElementById('questions-container');
+            container.innerHTML = '';
+
+            questions.forEach((q, index) => {
+                const div = document.createElement('div');
+                div.className = "bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex gap-4 items-start question-card transition-all duration-300";
+                div.innerHTML = `
+        <div class="flex flex-col gap-2 pt-2">
+            <button onclick="teacher.moveQuestion(this, -1)" class="text-gray-400 hover:text-indigo-600" title="Move Up">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>
+            </button>
+            <button onclick="teacher.moveQuestion(this, 1)" class="text-gray-400 hover:text-indigo-600" title="Move Down">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+            </button>
+        </div>
+        <div class="flex-grow space-y-3">
+          <input type="text" value="${q.text}" class="q-text w-full border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 px-4 py-2" placeholder="Question Text">
+          <div class="flex gap-4">
+            <select class="q-type border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm px-4 py-2">
+              <option value="SCALE_1_10" ${q.type === 'SCALE_1_10' ? 'selected' : ''}>Scale 1-10</option>
+              <option value="TEXT" ${q.type === 'TEXT' ? 'selected' : ''}>Free Text</option>
+            </select>
+            <label class="flex items-center space-x-2">
+              <input type="checkbox" class="q-required rounded text-indigo-600 focus:ring-indigo-500" ${q.required ? 'checked' : ''}>
+              <span class="text-sm text-gray-600">Required</span>
+            </label>
+          </div>
+        </div>
+        <button onclick="this.closest('.question-card').remove()" class="text-red-400 hover:text-red-600 p-2" title="Delete">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+        </button>
+      `;
+                container.appendChild(div);
+            });
+        },
+
+        moveQuestion: function (btn, direction) {
+            const card = btn.closest('.question-card');
+            const container = card.parentElement;
+
+            if (direction === -1) { // Up
+                const prev = card.previousElementSibling;
+                if (prev) {
+                    container.insertBefore(card, prev);
+                }
+            } else { // Down
+                const next = card.nextElementSibling;
+                if (next) {
+                    container.insertBefore(next, card);
+                }
+            }
+        },
+
+        addQuestion: function () {
+            const container = document.getElementById('questions-container');
+            const div = document.createElement('div');
+            div.className = "bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex gap-4 items-start animate-fade-in question-card transition-all duration-300";
+            div.innerHTML = `
+      <div class="flex flex-col gap-2 pt-2">
+            <button onclick="teacher.moveQuestion(this, -1)" class="text-gray-400 hover:text-indigo-600" title="Move Up">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>
+            </button>
+            <button onclick="teacher.moveQuestion(this, 1)" class="text-gray-400 hover:text-indigo-600" title="Move Down">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+            </button>
+      </div>
+      <div class="flex-grow space-y-3">
+        <input type="text" class="q-text w-full border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 px-4 py-2" placeholder="New Question">
+        <div class="flex gap-4">
+          <select class="q-type border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm px-4 py-2">
+            <option value="SCALE_1_10">Scale 1-10</option>
+            <option value="TEXT">Free Text</option>
+          </select>
+          <label class="flex items-center space-x-2">
+            <input type="checkbox" class="q-required rounded text-indigo-600 focus:ring-indigo-500" checked>
+            <span class="text-sm text-gray-600">Required</span>
+          </label>
+        </div>
+      </div>
+      <button onclick="this.closest('.question-card').remove()" class="text-red-400 hover:text-red-600 p-2" title="Delete">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+      </button>
+    `;
+            container.appendChild(div);
+        },
+
+        saveQuestions: function () {
+            const container = document.getElementById('questions-container');
+            const questions = [];
+            let idCounter = 1;
+
+            Array.from(container.children).forEach(div => {
+                questions.push({
+                    id: "Q" + idCounter++,
+                    text: div.querySelector('.q-text').value,
+                    type: div.querySelector('.q-type').value,
+                    required: div.querySelector('.q-required').checked
+                });
+            });
+
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(() => {
+                    ui.hideLoading();
+                    ui.showToast('Questions saved!', 'success');
+                })
+                .withFailureHandler(app.onError)
+                .saveQuestions(questions);
+        },
+
+        renderGroupsEditor: function (groups) {
+            const container = document.getElementById('groups-container');
+            container.innerHTML = '';
+
+            groups.forEach(g => {
+                this.addGroup(g);
+            });
+        },
+
+        updateImagePreview: function (input) {
+            const card = input.closest('.group-card');
+            const img = card.querySelector('.preview-img');
+            const placeholder = card.querySelector('.no-image-placeholder');
+
+            if (input.value) {
+                img.src = input.value;
+                img.classList.remove('hidden');
+                placeholder.classList.add('hidden');
+            } else {
+                img.src = '';
+                img.classList.add('hidden');
+                placeholder.classList.remove('hidden');
+            }
+        },
+
+        addGroup: function (data = { code: '', name: '', gameTitle: '', image: '' }) {
+            const container = document.getElementById('groups-container');
+            const div = document.createElement('div');
+            div.className = "bg-white p-4 rounded-xl border border-gray-200 shadow-sm space-y-3 relative group-card";
+            div.innerHTML = `
+      <div class="absolute top-2 right-2 flex gap-2">
+        <button onclick="teacher.viewGroupReport('${data.code}')" class="text-indigo-400 hover:text-indigo-600 bg-white rounded-full p-1 shadow-sm" title="View Report">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+        </button>
+        <button onclick="this.closest('.group-card').remove()" class="text-red-400 hover:text-red-600 bg-white rounded-full p-1 shadow-sm" title="Remove Group">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <div>
+        <label class="block text-xs text-gray-500 uppercase">Code</label>
+        <input type="text" value="${data.code || ''}" class="g-code w-full border-gray-300 rounded-lg text-sm px-4 py-2" placeholder="G01">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-500 uppercase">Group Name</label>
+        <input type="text" value="${data.name || ''}" class="g-name w-full border-gray-300 rounded-lg text-sm px-4 py-2" placeholder="Team Alpha">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-500 uppercase">Game Title</label>
+        <input type="text" value="${data.gameTitle || ''}" class="g-gametitle w-full border-gray-300 rounded-lg text-sm px-4 py-2" placeholder="The Legend of Castellón">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-500 uppercase">Image URL (4:3)</label>
+        <input type="text" value="${data.image || ''}" class="g-image w-full border-gray-300 rounded-lg text-sm px-4 py-2" placeholder="https://..." 
+          onblur="teacher.updateImagePreview(this)">
+      </div>
+      <div class="h-32 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center relative">
+        <img src="${data.image || ''}" class="preview-img w-full h-full object-cover absolute inset-0 ${data.image ? '' : 'hidden'}" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
+        <span class="no-image-placeholder text-gray-400 text-xs ${data.image ? 'hidden' : ''}">No Image</span>
+      </div>
+    `;
+            container.appendChild(div);
+        },
+
+        saveGroups: function () {
+            const container = document.getElementById('groups-container');
+            const groups = [];
+
+            container.querySelectorAll('.group-card').forEach(div => {
+                groups.push({
+                    code: div.querySelector('.g-code').value,
+                    name: div.querySelector('.g-name').value,
+                    gameTitle: div.querySelector('.g-gametitle').value,
+                    image: div.querySelector('.g-image').value
+                });
+            });
+
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(() => {
+                    ui.hideLoading();
+                    ui.showToast('Groups saved!', 'success');
+                    // Refresh to update dropdowns if needed
+                    this.loadDashboard();
+                })
+                .withFailureHandler(app.onError)
+                .saveGroups(groups);
+        },
+
+        renderStudentsEditor: function (students) {
+            const tbody = document.getElementById('students-table-body');
+            tbody.innerHTML = '';
+            students.forEach(s => this.addStudentRow(s));
+        },
+
+        addStudentRow: function (data = { name: '', email: '', group: '' }) {
+            const tbody = document.getElementById('students-table-body');
+            const tr = document.createElement('tr');
+            tr.className = "student-row";
+
+            // Generate Group Options
+            let groupOptions = '<option value="">Select Group</option>';
+            if (app.state.groups) {
+                app.state.groups.forEach(g => {
+                    const selected = g.code === data.group ? 'selected' : '';
+                    groupOptions += `<option value="${g.code}" ${selected}>${g.code} - ${g.name}</option>`;
+                });
+            }
+
+            tr.innerHTML = `
+      <td class="px-6 py-4"><input type="text" value="${data.name}" class="s-name w-full border-gray-300 rounded text-sm px-4 py-2" placeholder="Name"></td>
+      <td class="px-6 py-4"><input type="text" value="${data.email}" class="s-email w-full border-gray-300 rounded text-sm px-4 py-2" placeholder="Email"></td>
+      <td class="px-6 py-4">
+        <select class="s-group w-full border-gray-300 rounded text-sm px-4 py-2">
+          ${groupOptions}
+        </select>
+      </td>
+      <td class="px-6 py-4 text-right">
+        <button onclick="this.closest('tr').remove()" class="text-red-500 hover:text-red-700">Remove</button>
+      </td>
+    `;
+            tbody.appendChild(tr);
+        },
+
+        importCSV: function () {
+            const text = document.getElementById('csv-input').value;
+            const lines = text.split('\n'); // Changed from \\n to \n
+            lines.forEach(line => {
+                const parts = line.split(',');
+                if (parts.length >= 3) {
+                    this.addStudentRow({
+                        name: parts[0].trim(),
+                        email: parts[1].trim(),
+                        group: parts[2].trim()
+                    });
+                }
+            });
+            document.getElementById('csv-input').value = '';
+            ui.showToast(`Processed ${lines.length} lines`, 'info');
+        },
+
+        saveStudents: function () {
+            const tbody = document.getElementById('students-table-body');
+            const students = [];
+
+            tbody.querySelectorAll('.student-row').forEach(tr => {
+                students.push({
+                    name: tr.querySelector('.s-name').value,
+                    email: tr.querySelector('.s-email').value,
+                    group: tr.querySelector('.s-group').value
+                });
+            });
+
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(() => {
+                    ui.hideLoading();
+                    ui.showToast('Students saved!', 'success');
+                })
+                .withFailureHandler(app.onError)
+                .saveStudents(students);
+        },
+
+        viewGroupReport: function (groupCode) {
+            if (!groupCode) return;
+            ui.showLoading();
+            document.getElementById('report-group-name').textContent = groupCode;
+
+            google.script.run
+                .withSuccessHandler(this.renderGroupReport.bind(this))
+                .withFailureHandler(app.onError)
+                .getGroupReportData(groupCode);
+        },
+
+        renderGroupReport: function (data) {
+            const questions = data.questions;
+            const feedback = data.feedback;
+
+            // 1. Prepare Radar Data
+            const scaleQuestions = questions.filter(q => q.type === 'SCALE_1_10');
+            const labels = scaleQuestions.map(q => q.text.length > 20 ? q.text.substring(0, 20) + '...' : q.text);
+
+            // Calculate averages
+            const averages = scaleQuestions.map(q => {
+                const qFeedback = feedback.filter(f => f.questionId === q.id);
+                if (qFeedback.length === 0) return 0;
+                const sum = qFeedback.reduce((acc, curr) => acc + parseInt(curr.value), 0);
+                return (sum / qFeedback.length).toFixed(1);
+            });
+
+            // Render Chart
+            const ctx = document.getElementById('teacherRadarChart').getContext('2d');
+            if (window.teacherRadarChartInstance) window.teacherRadarChartInstance.destroy();
+
+            window.teacherRadarChartInstance = new Chart(ctx, {
+                type: 'radar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Average Score',
+                        data: averages,
+                        fill: true,
+                        backgroundColor: 'rgba(99, 102, 241, 0.2)',
+                        borderColor: 'rgb(99, 102, 241)',
+                        pointBackgroundColor: 'rgb(99, 102, 241)',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: 'rgb(99, 102, 241)'
+                    }]
+                },
+                options: {
+                    elements: { line: { borderWidth: 3 } },
+                    scales: {
+                        r: {
+                            angleLines: { display: false },
+                            suggestedMin: 0,
+                            suggestedMax: 10
+                        }
+                    }
+                }
+            });
+
+            // 2. Render Text Feedback
+            const textContainer = document.getElementById('teacher-text-feedback');
+            textContainer.innerHTML = '';
+
+            const textQuestions = questions.filter(q => q.type === 'TEXT');
+            textQuestions.forEach(q => {
+                const qFeedback = feedback.filter(f => f.questionId === q.id);
+                if (qFeedback.length === 0) return;
+
+                const div = document.createElement('div');
+                div.className = "bg-gray-50 p-4 rounded-xl border border-gray-100";
+                div.innerHTML = `<h5 class="font-bold text-gray-700 mb-3 text-sm uppercase tracking-wide">${q.text}</h5>`;
+
+                const ul = document.createElement('ul');
+                ul.className = "space-y-2";
+                qFeedback.forEach(f => {
+                    if (!f.value || !f.value.trim()) return;
+                    const li = document.createElement('li');
+                    li.className = "bg-white p-3 rounded-lg border border-gray-200 text-gray-600 text-sm italic shadow-sm";
+                    li.textContent = `"${f.value}"`;
+                    ul.appendChild(li);
+                });
+
+                div.appendChild(ul);
+                textContainer.appendChild(div);
+            });
+
+            ui.hideLoading();
+            ui.openModal('modal-group-report');
+        }
+    };
+
+    /**
+     * Student Logic
+     */
+    const student = {
+        init: function () {
+            ui.showView('student-view');
+            document.getElementById('student-name').textContent = app.state.studentData.name;
+            document.getElementById('student-group').textContent = app.state.studentData.group;
+
+            this.loadDashboard();
+        },
+
+        loadDashboard: function () {
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(this.onDashboardData)
+                .withFailureHandler(app.onError)
+                .getStudentDashboardData();
+        },
+
+        onDashboardData: function (data) {
+            app.state.targetGroups = data.targetGroups;
+            app.state.questions = data.questions;
+            app.state.myResponses = data.myResponses;
+            app.state.config = data.config;
+            app.state.groups = data.groups; // Ensure groups are loaded for student view
+            ui.hideLoading();
+        },
+
+        openFeedbackSelection: function () {
+            if (!app.state.config.surveyActive) {
+                ui.showToast("The survey is currently closed.", 'info');
+                return;
+            }
+
+            const list = document.getElementById('group-list');
+            list.innerHTML = '';
+
+            app.state.targetGroups.forEach(groupCode => {
+                // Find full group data
+                const groupData = app.state.groups.find(g => g.code === groupCode) || { code: groupCode, name: groupCode, gameTitle: '', image: '' };
+
+                // Check if already reviewed
+                const reviewed = app.state.myResponses.some(r => r.targetGroup === groupCode);
+
+                const div = document.createElement('div');
+                div.className = `relative group rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition cursor-pointer border-2 ${reviewed ? 'border-green-400' : 'border-transparent'}`;
+                div.onclick = () => this.startSurvey(groupCode);
+
+                div.innerHTML = `
+        <div class="aspect-w-4 aspect-h-3 bg-gray-200">
+          ${groupData.image
+                        ? `<img src="${groupData.image}" class="w-full h-full object-cover transition transform group-hover:scale-105" alt="${groupData.name}">`
+                        : `<div class="w-full h-full flex items-center justify-center text-gray-400"><svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg></div>`
+                    }
+        </div>
+        <div class="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-80"></div>
+        <div class="absolute bottom-0 left-0 right-0 p-4 text-white">
+          <p class="text-xs font-bold uppercase tracking-wider opacity-75">${groupData.code}</p>
+          <h3 class="text-xl font-bold leading-tight">${groupData.gameTitle || 'Untitled Game'}</h3>
+          <p class="text-sm opacity-90">${groupData.name}</p>
+          ${reviewed ? '<span class="inline-block mt-2 px-2 py-1 bg-green-500 text-xs rounded-full font-bold">Completed</span>' : ''}
+        </div>
+      `;
+                list.appendChild(div);
+            });
+
+            ui.openModal('modal-select-group');
+        },
+
+        startSurvey: function (targetGroup) {
+            ui.closeModal('modal-select-group');
+            this.currentTargetGroup = targetGroup;
+
+            document.getElementById('survey-target-group').textContent = targetGroup;
+            const form = document.getElementById('survey-form');
+            form.innerHTML = '';
+
+            // Pre-fill if exists
+            const existingResponses = app.state.myResponses.filter(r => r.targetGroup === targetGroup);
+
+            app.state.questions.forEach(q => {
+                const existing = existingResponses.find(r => r.questionId === q.id);
+                const val = existing ? existing.value : '';
+
+                const div = document.createElement('div');
+                div.className = "space-y-3";
+
+                let inputHtml = '';
+                if (q.type === 'SCALE_1_10') {
+                    inputHtml = `
+          <div class="flex justify-between items-center bg-gray-50 p-4 rounded-xl">
+            <input type="range" min="1" max="10" value="${val || 5}" name="${q.id}" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600" oninput="this.nextElementSibling.textContent = this.value">
+            <span class="ml-4 text-xl font-bold text-indigo-600 w-8 text-center">${val || 5}</span>
+          </div>
+          <div class="flex justify-between text-xs text-gray-400 px-1">
+            <span>1 (Poor)</span>
+            <span>10 (Excellent)</span>
+          </div>
+        `;
+                } else {
+                    inputHtml = `
+          <textarea name="${q.id}" rows="3" class="w-full border-gray-300 rounded-xl shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-4" placeholder="Your feedback...">${val}</textarea>
+        `;
+                }
+
+                div.innerHTML = `
+        <label class="block text-lg font-medium text-gray-700">
+          ${q.text} ${q.required ? '<span class="text-red-500">*</span>' : ''}
+        </label>
+        ${inputHtml}
+      `;
+                form.appendChild(div);
+            });
+
+            const submitBtn = document.createElement('button');
+            submitBtn.type = 'submit';
+            submitBtn.className = "w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition transform hover:-translate-y-1";
+            submitBtn.textContent = "Submit Review";
+            form.appendChild(submitBtn);
+
+            ui.showView('survey-form-view');
+        },
+
+        submitSurvey: function (e) {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const answers = [];
+
+            for (let [key, value] of formData.entries()) {
+                answers.push({ questionId: key, value: value });
+            }
+
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(() => {
+                    // Refresh data
+                    this.loadDashboard(); // Will hide loading
+                    ui.showView('student-view');
+                    ui.showToast("Review submitted successfully!", 'success');
+                })
+                .withFailureHandler(app.onError)
+                .submitReview(this.currentTargetGroup, answers);
+        },
+
+        viewMyFeedback: function () {
+            if (!app.state.config.showFeedback) {
+                ui.showToast("Feedback is not yet visible.", 'info');
+                return;
+            }
+
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(this.renderFeedback)
+                .withFailureHandler(app.onError)
+                .getMyGroupFeedback();
+        },
+
+        renderFeedback: function (data) {
+            const questions = data.questions;
+            const feedback = data.feedback;
+
+            // 1. Prepare Radar Data
+            const scaleQuestions = questions.filter(q => q.type === 'SCALE_1_10');
+            const labels = scaleQuestions.map(q => q.text.length > 20 ? q.text.substring(0, 20) + '...' : q.text);
+
+            // Calculate averages
+            const averages = scaleQuestions.map(q => {
+                const qFeedback = feedback.filter(f => f.questionId === q.id);
+                if (qFeedback.length === 0) return 0;
+                const sum = qFeedback.reduce((acc, curr) => acc + parseInt(curr.value), 0);
+                return (sum / qFeedback.length).toFixed(1);
+            });
+
+            // Render Chart
+            const ctx = document.getElementById('radarChart').getContext('2d');
+            if (window.myRadarChart) window.myRadarChart.destroy();
+
+            window.myRadarChart = new Chart(ctx, {
+                type: 'radar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Average Score',
+                        data: averages,
+                        fill: true,
+                        backgroundColor: 'rgba(99, 102, 241, 0.2)',
+                        borderColor: 'rgb(99, 102, 241)',
+                        pointBackgroundColor: 'rgb(99, 102, 241)',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: 'rgb(99, 102, 241)'
+                    }]
+                },
+                options: {
+                    elements: { line: { borderWidth: 3 } },
+                    scales: {
+                        r: {
+                            angleLines: { display: false },
+                            suggestedMin: 0,
+                            suggestedMax: 10
+                        }
+                    }
+                }
+            });
+
+            // 2. Render Text Feedback
+            const textContainer = document.getElementById('text-feedback-container');
+            textContainer.innerHTML = '';
+
+            const textQuestions = questions.filter(q => q.type === 'TEXT');
+            textQuestions.forEach(q => {
+                const qFeedback = feedback.filter(f => f.questionId === q.id);
+                if (qFeedback.length === 0) return;
+
+                const div = document.createElement('div');
+                div.className = "bg-gray-50 p-6 rounded-xl";
+                div.innerHTML = `<h3 class="font-bold text-gray-800 mb-4">${q.text}</h3>`;
+
+                const ul = document.createElement('ul');
+                ul.className = "space-y-3";
+                qFeedback.forEach(f => {
+                    if (!f.value.trim()) return;
+                    const li = document.createElement('li');
+                    li.className = "bg-white p-3 rounded-lg border border-gray-200 text-gray-600 italic";
+                    li.textContent = `"${f.value}"`;
+                    ul.appendChild(li);
+                });
+
+                div.appendChild(ul);
+                textContainer.appendChild(div);
+            });
+
+            ui.hideLoading();
+            ui.showView('feedback-results-view');
+        },
+
+        backToDashboard: function () {
+            ui.showView('student-view');
+        }
+    };
+
+    // Start
+    window.onload = () => app.init();
+</script>
