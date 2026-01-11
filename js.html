@@ -3,7 +3,9 @@
      * Client-side Logic
      */
 
-    const app = {
+    console.log("Script loading...");
+
+    window.app = {
         state: {
             userEmail: null,
             isTeacher: false,
@@ -11,7 +13,16 @@
             studentData: null,
             questions: [],
             groups: [],
-            responses: []
+            responses: [],
+            pagination: {
+                currentPage: 1,
+                rowsPerPage: 10,
+                sortOrder: 'desc', // 'desc' = newest first
+                filterGroup: 'ALL',
+                filterReviewer: 'ALL',
+                showNames: true,
+                showTeachers: false
+            }
         },
 
         init: function () {
@@ -52,7 +63,7 @@
         }
     };
 
-    const ui = {
+    window.ui = {
         showLoading: () => document.getElementById('loading-view').classList.remove('hidden'),
         hideLoading: () => document.getElementById('loading-view').classList.add('hidden'),
 
@@ -107,7 +118,7 @@
     /**
      * Teacher Logic
      */
-    const teacher = {
+    window.teacher = {
         init: function () {
             ui.showView('teacher-view');
             this.loadDashboard();
@@ -130,6 +141,17 @@
                 }
 
                 app.state.questions = data.questions || [];
+                app.state.responses = data.responses || []; // Store responses for later use
+                app.state.teachers = data.teachers || []; // Store teachers for name mapping
+                app.state.students = data.students || []; // Store students
+                app.state.groups = data.groups || []; // Store groups
+
+                console.log("State populated:", {
+                    students: app.state.students.length,
+                    groups: app.state.groups.length,
+                    rawStudents: data.students,
+                    rawGroups: data.groups
+                });
 
                 // Stats
                 document.getElementById('stat-students').textContent = data.students ? data.students.length : 0;
@@ -141,26 +163,26 @@
                     document.getElementById('toggle-survey-active').checked = !!data.config.surveyActive;
                     document.getElementById('toggle-show-feedback').checked = !!data.config.showFeedback;
                     document.getElementById('toggle-allow-self-eval').checked = !!data.config.allowSelfEval;
+                    document.getElementById('toggle-highlight-teacher').checked = !!data.config.highlightTeacherFeedback;
                 }
 
-                // Render Responses Table
-                const tbody = document.getElementById('responses-table-body');
-                tbody.innerHTML = '';
-                // Show last 50 responses
-                if (data.responses && data.responses.length > 0) {
-                    const recent = data.responses.slice(-50).reverse();
-                    recent.forEach(r => {
-                        const tr = document.createElement('tr');
-                        tr.innerHTML = `
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${r.timestamp ? new Date(r.timestamp).toLocaleString() : ''}</td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${r.reviewerEmail || ''}</td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${r.targetGroup || ''}</td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${r.questionId || ''}</td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">${r.value || ''}</td>
-          `;
-                        tbody.appendChild(tr);
-                    });
-                }
+                // Populate Filters
+                const groupFilter = document.getElementById('filter-target-group');
+                const reviewerFilter = document.getElementById('filter-reviewer');
+
+                // Unique Groups
+                const uniqueGroups = [...new Set(data.responses.map(r => r.targetGroup))].filter(Boolean).sort();
+                groupFilter.innerHTML = '<option value="ALL">All Groups</option>';
+                uniqueGroups.forEach(g => {
+                    groupFilter.innerHTML += `<option value="${g}">${g}</option>`;
+                });
+
+                // Unique Reviewers
+                this.populateReviewerFilter();
+
+                // Initial Render
+                this.renderResponseFeed();
+                this.renderParticipationMatrix();
 
                 // Render Questions in Design Tab
                 if (data.questions) {
@@ -169,7 +191,6 @@
 
                 // Render Groups in Groups Tab
                 if (data.groups) {
-                    app.state.groups = data.groups; // Store groups in app state for student editor dropdown
                     this.renderGroupsEditor(data.groups);
                 }
 
@@ -201,6 +222,7 @@
             document.getElementById('teacher-tab-design').classList.add('hidden');
             document.getElementById('teacher-tab-groups').classList.add('hidden');
             document.getElementById('teacher-tab-students').classList.add('hidden');
+            document.getElementById('teacher-tab-participation').classList.add('hidden');
             document.getElementById('teacher-tab-' + tabName).classList.remove('hidden');
         },
 
@@ -208,7 +230,8 @@
             const newConfig = {
                 surveyActive: document.getElementById('toggle-survey-active').checked,
                 showFeedback: document.getElementById('toggle-show-feedback').checked,
-                allowSelfEval: document.getElementById('toggle-allow-self-eval').checked
+                allowSelfEval: document.getElementById('toggle-allow-self-eval').checked,
+                highlightTeacherFeedback: document.getElementById('toggle-highlight-teacher').checked
             };
 
             ui.showLoading();
@@ -363,6 +386,9 @@
             div.className = "bg-white p-4 rounded-xl border border-gray-200 shadow-sm space-y-3 relative group-card";
             div.innerHTML = `
       <div class="absolute top-2 right-2 flex gap-2">
+        <button onclick="teacher.openFeedbackModal('${data.code}')" class="text-green-500 hover:text-green-700 bg-white rounded-full p-1 shadow-sm" title="Give Feedback">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+        </button>
         <button onclick="teacher.viewGroupReport('${data.code}')" class="text-indigo-400 hover:text-indigo-600 bg-white rounded-full p-1 shadow-sm" title="View Report">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
         </button>
@@ -542,12 +568,26 @@
                     }]
                 },
                 options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
                     elements: { line: { borderWidth: 3 } },
                     scales: {
                         r: {
-                            angleLines: { display: false },
+                            angleLines: { display: true, color: 'rgba(0,0,0,0.1)' },
                             suggestedMin: 0,
-                            suggestedMax: 10
+                            suggestedMax: 10,
+                            ticks: {
+                                stepSize: 2,
+                                font: { size: 12 },
+                                backdropColor: 'transparent'
+                            },
+                            pointLabels: {
+                                font: { size: 14, weight: 'bold' },
+                                color: '#374151'
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)'
+                            }
                         }
                     }
                 }
@@ -571,8 +611,14 @@
                 qFeedback.forEach(f => {
                     if (!f.value || !f.value.trim()) return;
                     const li = document.createElement('li');
-                    li.className = "bg-white p-3 rounded-lg border border-gray-200 text-gray-600 text-sm italic shadow-sm";
-                    li.textContent = `"${f.value}"`;
+
+                    const isTeacher = f.isTeacher && app.state.config.highlightTeacherFeedback;
+                    const styleClass = isTeacher
+                        ? "bg-purple-50 border-purple-200 text-purple-800 border-l-4"
+                        : "bg-white border-gray-200 text-gray-600";
+
+                    li.className = `p-3 rounded-lg border text-sm italic shadow-sm ${styleClass}`;
+                    li.innerHTML = `${isTeacher ? '<span class="text-xs font-bold not-italic block mb-1 text-purple-600">Teacher Feedback:</span>' : ''}"${f.value}"`;
                     ul.appendChild(li);
                 });
 
@@ -582,13 +628,386 @@
 
             ui.hideLoading();
             ui.openModal('modal-group-report');
+        },
+
+        renderResponseFeed: function () {
+            const state = app.state.pagination;
+
+            // Get current filter values
+            state.filterGroup = document.getElementById('filter-target-group').value;
+            state.filterReviewer = document.getElementById('filter-reviewer').value;
+            state.rowsPerPage = document.getElementById('rows-per-page').value;
+
+            let filtered = app.state.responses.filter(r => {
+                const matchGroup = state.filterGroup === 'ALL' || r.targetGroup === state.filterGroup;
+                const matchReviewer = state.filterReviewer === 'ALL' || r.reviewerEmail === state.filterReviewer;
+                return matchGroup && matchReviewer;
+            });
+
+            // Sort
+            filtered.sort((a, b) => {
+                const dateA = new Date(a.timestamp).getTime();
+                const dateB = new Date(b.timestamp).getTime();
+                return state.sortOrder === 'desc' ? dateB - dateA : dateA - dateB;
+            });
+
+            // Pagination
+            const totalRows = filtered.length;
+            const rowsPerPage = state.rowsPerPage === 'ALL' ? totalRows : parseInt(state.rowsPerPage);
+            const totalPages = Math.ceil(totalRows / rowsPerPage) || 1;
+
+            // Ensure current page is valid
+            if (state.currentPage > totalPages) state.currentPage = totalPages;
+            if (state.currentPage < 1) state.currentPage = 1;
+
+            const startIndex = (state.currentPage - 1) * rowsPerPage;
+            const endIndex = startIndex + rowsPerPage;
+            const pageData = filtered.slice(startIndex, endIndex);
+
+            // Render Table
+            const tbody = document.getElementById('responses-table-body');
+            tbody.innerHTML = '';
+
+            if (pageData.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" class="px-6 py-4 text-center text-gray-500">No responses found matching filters.</td></tr>';
+            } else {
+                pageData.forEach(r => {
+                    const reviewerDisplay = this.getReviewerDisplayName(r.reviewerEmail);
+                    const isTeacher = app.state.teachers.some(t => t.email === r.reviewerEmail);
+                    const teacherBadge = isTeacher
+                        ? '<span class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800">Teacher</span>'
+                        : '';
+
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${r.timestamp ? new Date(r.timestamp).toLocaleString() : ''}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 flex items-center">
+                ${reviewerDisplay}
+                ${teacherBadge}
+            </td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${r.targetGroup || ''}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${r.questionId || ''}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">${r.value || ''}</td>
+          `;
+                    tbody.appendChild(tr);
+                });
+            }
+
+            // Update Controls
+            document.getElementById('pagination-info').textContent = `Page ${state.currentPage} of ${totalPages} (${totalRows} total)`;
+            document.getElementById('btn-prev-page').disabled = state.currentPage === 1;
+            document.getElementById('btn-next-page').disabled = state.currentPage === totalPages;
+
+            // Update Sort Button Label
+            const sortLabel = document.getElementById('sort-label');
+            sortLabel.textContent = state.sortOrder === 'desc' ? 'Newest First' : 'Oldest First';
+
+            // Update Name Toggle Label
+            document.getElementById('name-toggle-label').textContent = state.showNames ? 'Show Emails' : 'Show Names';
+        },
+
+        getReviewerDisplayName: function (email) {
+            if (!app.state.pagination.showNames) return email;
+
+            // Check Students
+            if (app.state.studentData && app.state.studentData.email === email) return app.state.studentData.name; // Self (unlikely for teacher view but safe)
+
+            // We need access to full student list. It is passed to renderStudentsEditor but not stored in app.state globally in a convenient map.
+            // Let's use the students array passed in renderDashboard.
+            // Wait, renderDashboard calls renderStudentsEditor(data.students).
+            // We should store students in app.state too.
+
+            // Check Teachers
+            const teacher = app.state.teachers.find(t => t.email === email);
+            if (teacher) return teacher.name;
+
+            // Check Students (we need to ensure app.state.students is populated)
+            // Assuming app.state.students is populated in renderDashboard (I will add it there)
+            const student = app.state.students ? app.state.students.find(s => s.email === email) : null;
+            if (student) return student.name;
+
+            return email; // Fallback
+        },
+
+        populateReviewerFilter: function () {
+            const reviewerFilter = document.getElementById('filter-reviewer');
+            const currentSelection = reviewerFilter.value;
+
+            const uniqueEmails = [...new Set(app.state.responses.map(r => r.reviewerEmail))].filter(Boolean);
+
+            // Map to display objects
+            const options = uniqueEmails.map(email => {
+                return {
+                    email: email,
+                    display: this.getReviewerDisplayName(email)
+                };
+            });
+
+            // Sort with locale
+            options.sort((a, b) => a.display.localeCompare(b.display));
+
+            reviewerFilter.innerHTML = '<option value="ALL">All Reviewers</option>';
+            options.forEach(opt => {
+                const selected = opt.email === currentSelection ? 'selected' : '';
+                reviewerFilter.innerHTML += `<option value="${opt.email}" ${selected}>${opt.display}</option>`;
+            });
+        },
+
+        toggleNameDisplay: function () {
+            app.state.pagination.showNames = !app.state.pagination.showNames;
+            this.populateReviewerFilter();
+            this.renderResponseFeed();
+        },
+
+        renderParticipationMatrix: function () {
+            const students = app.state.students || [];
+            const groups = app.state.groups || [];
+            const responses = app.state.responses || [];
+            const teachers = app.state.teachers || [];
+            const config = app.state.config || {};
+            const showTeachers = app.state.pagination.showTeachers;
+
+            console.log("Rendering Participation Matrix", { students: students.length, groups: groups.length, responses: responses.length });
+
+            if (students.length === 0 || groups.length === 0) {
+                console.warn("No students or groups to render matrix");
+                return;
+            }
+
+            // 1. Sort Data
+            students.sort((a, b) => a.name.localeCompare(b.name));
+            groups.sort((a, b) => a.code.localeCompare(b.code));
+
+            // 2. Build Response Map (reviewerEmail_targetGroup -> true)
+            const responseMap = new Set();
+            responses.forEach(r => {
+                responseMap.add(`${r.reviewerEmail}_${r.targetGroup}`);
+            });
+
+            // 3. Build Header
+            const thead = document.getElementById('participation-table-header');
+            let headerHTML = `
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider sticky left-0 bg-gray-50 z-10 border-r border-gray-200 whitespace-nowrap">Student / Reviewer</th>
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap">Group</th>
+            `;
+            groups.forEach(g => {
+                headerHTML += `<th class="px-2 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider w-16 whitespace-nowrap">${g.code}</th>`;
+            });
+            thead.innerHTML = headerHTML;
+
+            // 4. Build Rows
+            const tbody = document.getElementById('participation-table-body');
+            tbody.innerHTML = '';
+
+            // Helper to render row
+            const renderRow = (name, email, group, isTeacher) => {
+                const tr = document.createElement('tr');
+                if (isTeacher) tr.classList.add('bg-purple-50');
+
+                let rowHTML = `
+                    <td class="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 ${isTeacher ? 'bg-purple-50' : 'bg-white'} border-r border-gray-200">
+                        ${name} <span class="text-gray-400 font-normal ml-1 text-xs">&lt;${email}&gt;</span>
+                    </td>
+                    <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-500 border-r border-gray-200">${group || '-'}</td>
+                `;
+
+                groups.forEach(g => {
+                    const isSelf = group === g.code;
+                    const hasResponse = responseMap.has(`${email}_${g.code}`);
+                    let cellContent = '';
+                    let cellClass = 'text-center border-l border-gray-100';
+
+                    if (hasResponse) {
+                        cellContent = '<span class="text-green-600 font-bold text-lg">✓</span>';
+                        cellClass += ' bg-green-50';
+                    } else if (!isTeacher && isSelf && !config.allowSelfEval) {
+                        cellContent = '<span class="text-gray-300 font-bold">N/A</span>';
+                        cellClass += ' bg-gray-50';
+                    } else {
+                        cellContent = '<span class="text-red-300 font-bold text-lg">✕</span>';
+                    }
+
+                    rowHTML += `<td class="${cellClass}">${cellContent}</td>`;
+                });
+
+                tr.innerHTML = rowHTML;
+                tbody.appendChild(tr);
+            };
+
+            // Render Students
+            students.forEach(s => renderRow(s.name, s.email, s.group, false));
+
+            // Render Teachers (if enabled)
+            if (showTeachers) {
+                teachers.forEach(t => renderRow(t.name, t.email, null, true));
+            }
+
+            // Update Toggle Label
+            document.getElementById('teacher-toggle-label').textContent = showTeachers ? 'Hide Teachers' : 'Show Teachers';
+        },
+
+        toggleParticipationTeachers: function () {
+            app.state.pagination.showTeachers = !app.state.pagination.showTeachers;
+            this.renderParticipationMatrix();
+        },
+
+        exportParticipationCSV: function () {
+            const students = app.state.students || [];
+            const groups = app.state.groups || [];
+            const responses = app.state.responses || [];
+            const teachers = app.state.teachers || [];
+            const showTeachers = app.state.pagination.showTeachers;
+
+            // Sort
+            students.sort((a, b) => a.name.localeCompare(b.name));
+            groups.sort((a, b) => a.code.localeCompare(b.code));
+
+            // Map
+            const responseMap = new Set();
+            responses.forEach(r => {
+                responseMap.add(`${r.reviewerEmail}_${r.targetGroup}`);
+            });
+
+            // CSV Header
+            let csvContent = "data:text/csv;charset=utf-8,";
+            csvContent += "Name,Email,Group," + groups.map(g => g.code).join(",") + "\n";
+
+            // Helper row
+            const addRow = (name, email, group) => {
+                let row = `"${name}","${email}","${group || ''}"`;
+                groups.forEach(g => {
+                    const hasResponse = responseMap.has(`${email}_${g.code}`);
+                    row += "," + (hasResponse ? "1" : "0");
+                });
+                csvContent += row + "\n";
+            };
+
+            // Students
+            students.forEach(s => addRow(s.name, s.email, s.group));
+
+            // Teachers
+            if (showTeachers) {
+                teachers.forEach(t => addRow(t.name, t.email, "TEACHER"));
+            }
+
+            // Download
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "participation_matrix.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        },
+
+        changePage: function (delta) {
+            app.state.pagination.currentPage += delta;
+            this.renderResponseFeed();
+        },
+
+        toggleSortOrder: function () {
+            app.state.pagination.sortOrder = app.state.pagination.sortOrder === 'desc' ? 'asc' : 'desc';
+            this.renderResponseFeed();
+        },
+
+        openFeedbackModal: function (groupCode) {
+            this.currentFeedbackGroup = groupCode;
+            document.getElementById('teacher-survey-group-name').textContent = groupCode;
+
+            const form = document.getElementById('teacher-survey-form');
+            form.innerHTML = '';
+
+            // Reuse questions from app state
+            const questions = app.state.questions || [];
+
+            // Find existing responses from this teacher for this group
+            const myResponses = app.state.responses.filter(r =>
+                r.reviewerEmail === app.state.userEmail &&
+                r.targetGroup === groupCode
+            );
+
+            questions.forEach(q => {
+                const existing = myResponses.find(r => r.questionId === q.id);
+                const val = existing ? existing.value : '';
+
+                const div = document.createElement('div');
+                div.className = "space-y-3";
+
+                let inputHtml = '';
+                if (q.type === 'SCALE_1_10') {
+                    inputHtml = `
+          <div class="flex justify-between items-center bg-gray-50 p-4 rounded-xl">
+            <input type="range" min="1" max="10" value="${val || 5}" name="${q.id}" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600" oninput="this.nextElementSibling.textContent = this.value">
+            <span class="ml-4 text-xl font-bold text-indigo-600 w-8 text-center">${val || 5}</span>
+          </div>
+          <div class="flex justify-between text-xs text-gray-400 px-1">
+            <span>1 (Poor)</span>
+            <span>10 (Excellent)</span>
+          </div>
+        `;
+                } else {
+                    inputHtml = `
+          <textarea name="${q.id}" rows="3" class="w-full border-gray-300 rounded-xl shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-4" placeholder="Teacher feedback..." ${q.required ? 'required' : ''}>${val}</textarea>
+        `;
+                }
+
+                div.innerHTML = `
+        <label class="block text-lg font-medium text-gray-700">
+          ${q.text} ${q.required ? '<span class="text-red-500">*</span>' : ''}
+        </label>
+        ${inputHtml}
+      `;
+                form.appendChild(div);
+            });
+
+            const submitBtn = document.createElement('button');
+            submitBtn.type = 'submit';
+            submitBtn.className = "w-full py-4 bg-gradient-to-r from-green-600 to-teal-600 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition transform hover:-translate-y-1";
+            submitBtn.textContent = "Submit Teacher Feedback";
+            form.appendChild(submitBtn);
+
+            ui.openModal('modal-teacher-survey');
+        },
+
+        submitFeedback: function (e) {
+            e.preventDefault();
+            const form = e.target;
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+
+            const formData = new FormData(form);
+            const answers = [];
+
+            for (let [key, value] of formData.entries()) {
+                const input = form.querySelector(`[name="${key}"]`);
+                if (input && input.required && !value.trim()) {
+                    ui.showToast("Please fill out all required fields.", 'error');
+                    input.focus();
+                    return;
+                }
+                answers.push({ questionId: key, value: value });
+            }
+
+            ui.showLoading();
+            google.script.run
+                .withSuccessHandler(() => {
+                    ui.hideLoading();
+                    ui.closeModal('modal-teacher-survey');
+                    ui.showToast("Feedback submitted successfully!", 'success');
+                    // Refresh dashboard to see new response count
+                    this.loadDashboard();
+                })
+                .withFailureHandler(app.onError)
+                .submitReview(this.currentFeedbackGroup, answers);
         }
     };
 
     /**
      * Student Logic
      */
-    const student = {
+    window.student = {
         init: function () {
             ui.showView('student-view');
             document.getElementById('student-name').textContent = app.state.studentData.name;
@@ -687,7 +1106,7 @@
         `;
                 } else {
                     inputHtml = `
-          <textarea name="${q.id}" rows="3" class="w-full border-gray-300 rounded-xl shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-4" placeholder="Your feedback...">${val}</textarea>
+          <textarea name="${q.id}" rows="3" class="w-full border-gray-300 rounded-xl shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-4" placeholder="Your feedback..." ${q.required ? 'required' : ''}>${val}</textarea>
         `;
                 }
 
@@ -711,10 +1130,31 @@
 
         submitSurvey: function (e) {
             e.preventDefault();
-            const formData = new FormData(e.target);
+
+            const form = e.target;
+            console.log("Submitting survey. Checking validity...");
+
+            if (!form.checkValidity()) {
+                console.log("Form checkValidity() failed.");
+                form.reportValidity();
+                return;
+            }
+
+            const formData = new FormData(form);
             const answers = [];
 
             for (let [key, value] of formData.entries()) {
+                // Explicitly find the element to check properties
+                const input = form.querySelector(`[name="${key}"]`);
+                console.log(`Field ${key}: value='${value}', required=${input ? input.required : 'N/A'}`);
+
+                // Extra check for required text fields being just whitespace
+                if (input && input.required && !value.trim()) {
+                    console.log(`Validation failed for ${key}: Required but empty/whitespace.`);
+                    ui.showToast("Please fill out all required fields.", 'error');
+                    input.focus();
+                    return;
+                }
                 answers.push({ questionId: key, value: value });
             }
 
@@ -780,12 +1220,26 @@
                     }]
                 },
                 options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
                     elements: { line: { borderWidth: 3 } },
                     scales: {
                         r: {
-                            angleLines: { display: false },
+                            angleLines: { display: true, color: 'rgba(0,0,0,0.1)' },
                             suggestedMin: 0,
-                            suggestedMax: 10
+                            suggestedMax: 10,
+                            ticks: {
+                                stepSize: 2,
+                                font: { size: 12 },
+                                backdropColor: 'transparent'
+                            },
+                            pointLabels: {
+                                font: { size: 14, weight: 'bold' },
+                                color: '#374151'
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)'
+                            }
                         }
                     }
                 }
@@ -809,8 +1263,14 @@
                 qFeedback.forEach(f => {
                     if (!f.value.trim()) return;
                     const li = document.createElement('li');
-                    li.className = "bg-white p-3 rounded-lg border border-gray-200 text-gray-600 italic";
-                    li.textContent = `"${f.value}"`;
+
+                    const isTeacher = f.isTeacher && app.state.config.highlightTeacherFeedback;
+                    const styleClass = isTeacher
+                        ? "bg-purple-50 border-purple-200 text-purple-800 border-l-4"
+                        : "bg-white border-gray-200 text-gray-600";
+
+                    li.className = `p-3 rounded-lg border italic ${styleClass}`;
+                    li.innerHTML = `${isTeacher ? '<span class="text-xs font-bold not-italic block mb-1 text-purple-600">Teacher Feedback:</span>' : ''}"${f.value}"`;
                     ul.appendChild(li);
                 });
 

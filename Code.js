@@ -74,6 +74,7 @@ function getTeacherDashboardData() {
             groups: Model.getGroups(),
             questions: Model.getQuestions(),
             responses: Model.getAllResponses(),
+            teachers: Model.getTeachersData(),
             config: Model.getConfig()
         };
     } catch (e) {
@@ -178,15 +179,20 @@ function getStudentDashboardData() {
  */
 function submitReview(targetGroup, answers) {
     const email = getUserEmail();
+    const isTeacher = Model.isTeacher(email);
     const student = Model.getStudentByEmail(email);
-    if (!student) throw new Error("Unauthorized");
 
-    const config = Model.getConfig();
-    if (!config.surveyActive) throw new Error("Survey is closed");
+    if (!student && !isTeacher) throw new Error("Unauthorized");
 
-    // Validate self-eval
-    if (!config.allowSelfEval && student.group === targetGroup) {
-        throw new Error("Self-evaluation is not allowed");
+    // If student, apply restrictions
+    if (!isTeacher) {
+        const config = Model.getConfig();
+        if (!config.surveyActive) throw new Error("Survey is closed");
+
+        // Validate self-eval
+        if (!config.allowSelfEval && student.group === targetGroup) {
+            throw new Error("Self-evaluation is not allowed");
+        }
     }
 
     Model.saveResponse(email, targetGroup, answers);

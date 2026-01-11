@@ -118,6 +118,11 @@
               class="form-checkbox h-5 w-5 text-indigo-600 rounded transition duration-150 ease-in-out">
             <span class="text-gray-700 font-medium">Allow Self-Evaluation</span>
           </label>
+          <label class="flex items-center space-x-3 cursor-pointer">
+            <input type="checkbox" id="toggle-highlight-teacher"
+              class="form-checkbox h-5 w-5 text-indigo-600 rounded transition duration-150 ease-in-out">
+            <span class="text-gray-700 font-medium">Highlight Teacher Feedback</span>
+          </label>
           <button onclick="teacher.saveConfig()"
             class="ml-auto px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition shadow-md">Save
             Settings</button>
@@ -130,6 +135,9 @@
           <button onclick="teacher.switchTab('monitor')"
             class="teacher-tab-btn border-indigo-500 text-indigo-600 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm"
             data-tab="monitor">Monitor Progress</button>
+          <button onclick="teacher.switchTab('participation')"
+            class="teacher-tab-btn border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm"
+            data-tab="participation">Participation</button>
           <button onclick="teacher.switchTab('design')"
             class="teacher-tab-btn border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm"
             data-tab="design">Survey Design</button>
@@ -145,7 +153,37 @@
       <!-- Monitor Tab -->
       <div id="teacher-tab-monitor" class="space-y-6">
         <div class="bg-white p-6 rounded-xl shadow-sm">
-          <h3 class="text-lg font-bold mb-4">Response Feed</h3>
+          <div class="flex flex-col md:flex-row justify-between items-center mb-4 gap-4">
+            <h3 class="text-lg font-bold">Response Feed</h3>
+            <div class="flex gap-2">
+              <select id="filter-target-group" onchange="teacher.renderResponseFeed()"
+                class="border-gray-300 rounded-lg text-sm focus:ring-indigo-500 focus:border-indigo-500 p-2">
+                <option value="ALL">All Groups</option>
+                <!-- Options injected dynamically -->
+              </select>
+              <select id="filter-reviewer" onchange="teacher.renderResponseFeed()"
+                class="border-gray-300 rounded-lg text-sm focus:ring-indigo-500 focus:border-indigo-500 p-2">
+                <option value="ALL">All Reviewers</option>
+                <!-- Options injected dynamically -->
+              </select>
+              <button onclick="teacher.toggleNameDisplay()" id="btn-toggle-name"
+                class="w-36 justify-center px-3 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
+                </svg>
+                <span id="name-toggle-label">Show Names</span>
+              </button>
+              <button onclick="teacher.toggleSortOrder()" id="btn-sort-order"
+                class="w-36 justify-center px-3 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+                <span id="sort-label">Newest First</span>
+              </button>
+            </div>
+          </div>
           <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200">
               <thead class="bg-gray-50">
@@ -162,6 +200,82 @@
               </thead>
               <tbody id="responses-table-body" class="bg-white divide-y divide-gray-200">
                 <!-- Rows injected here -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Pagination Controls -->
+          <div class="flex justify-between items-center mt-4 border-t border-gray-100 pt-4">
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-gray-500">Rows per page:</span>
+              <select id="rows-per-page" onchange="teacher.renderResponseFeed()"
+                class="border-gray-300 rounded text-sm p-1">
+                <option value="10">10</option>
+                <option value="25">25</option>
+                <option value="50">50</option>
+                <option value="ALL">All</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-4">
+              <span id="pagination-info" class="text-sm text-gray-500">Page 1 of 1</span>
+              <div class="flex gap-1">
+                <button onclick="teacher.changePage(-1)"
+                  class="p-1 rounded hover:bg-gray-100 text-gray-600 disabled:opacity-50" id="btn-prev-page">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                  </svg>
+                </button>
+                <button onclick="teacher.changePage(1)"
+                  class="p-1 rounded hover:bg-gray-100 text-gray-600 disabled:opacity-50" id="btn-next-page">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Participation Tab -->
+      <div id="teacher-tab-participation" class="hidden space-y-6">
+        <div class="bg-white p-6 rounded-xl shadow-sm">
+          <h3 class="text-lg font-bold mb-4">Participation Matrix</h3>
+          <div class="flex justify-between items-center mb-4">
+            <p class="text-sm text-gray-500">
+              Overview of feedback submission. <span class="text-green-600 font-bold">✓</span> = Feedback Submitted,
+              <span class="text-red-400 font-bold">✕</span> = Missing,
+              <span class="text-gray-400 font-bold">N/A</span> = Self-Evaluation Disabled.
+            </p>
+            <div class="flex gap-2">
+              <button onclick="teacher.toggleParticipationTeachers()" id="btn-toggle-teachers"
+                class="px-3 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium flex items-center gap-1">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z">
+                  </path>
+                </svg>
+                <span id="teacher-toggle-label">Show Teachers</span>
+              </button>
+              <button onclick="teacher.exportParticipationCSV()"
+                class="px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium flex items-center gap-1 shadow-sm">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                </svg>
+                Export CSV
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 border border-gray-200">
+              <thead class="bg-gray-50">
+                <tr id="participation-table-header">
+                  <!-- Header injected dynamically -->
+                </tr>
+              </thead>
+              <tbody id="participation-table-body" class="bg-white divide-y divide-gray-200">
+                <!-- Rows injected dynamically -->
               </tbody>
             </table>
           </div>
@@ -344,6 +458,27 @@
       </div>
     </div>
 
+    <!-- Teacher: Survey Modal -->
+    <div id="modal-teacher-survey"
+      class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50 p-4">
+      <div
+        class="bg-white rounded-2xl p-8 max-w-3xl w-full shadow-2xl transform transition-all flex flex-col max-h-[90vh] overflow-y-auto no-scrollbar">
+        <div class="flex justify-between items-center mb-6">
+          <h3 class="text-2xl font-bold text-gray-800">Evaluate Group: <span id="teacher-survey-group-name"
+              class="text-indigo-600"></span></h3>
+          <button onclick="ui.closeModal('modal-teacher-survey')" class="text-gray-400 hover:text-gray-600">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+
+        <form id="teacher-survey-form" onsubmit="teacher.submitFeedback(event)" class="space-y-6">
+          <!-- Questions injected here -->
+        </form>
+      </div>
+    </div>
+
     <!-- Student: Select Group Modal -->
     <div id="modal-select-group"
       class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50 p-4">
@@ -372,7 +507,8 @@
         <div class="mb-8 border-b border-gray-100 pb-6">
           <h2 class="text-2xl font-bold text-gray-800">Evaluating: <span id="survey-target-group"
               class="text-indigo-600">Group Name</span></h2>
-          <p class="text-gray-500 mt-2">Please answer honestly. Your feedback is anonymous.</p>
+          <p class="text-gray-500 mt-2">Please answer honestly. Your feedback is anonymous to other students, but
+            visible to teachers.</p>
         </div>
 
         <form id="survey-form" onsubmit="student.submitSurvey(event)" class="space-y-8">

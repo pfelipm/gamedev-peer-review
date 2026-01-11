@@ -32,6 +32,7 @@ const Model = {
             configSheet.appendRow(["surveyActive", "false"]);
             configSheet.appendRow(["showFeedback", "false"]);
             configSheet.appendRow(["allowSelfEval", "false"]);
+            configSheet.appendRow(["highlightTeacherFeedback", "false"]);
         }
 
         // 2. Teachers
@@ -113,6 +114,22 @@ const Model = {
         const teachers = [];
         for (let i = 1; i < data.length; i++) {
             teachers.push(data[i][0]);
+        }
+        return teachers;
+    },
+
+    /**
+     * Get all teachers with details.
+     */
+    getTeachersData: function () {
+        const sheet = this.getDb().getSheetByName(this.SHEET_TEACHERS);
+        const data = sheet.getDataRange().getValues();
+        const teachers = [];
+        for (let i = 1; i < data.length; i++) {
+            teachers.push({
+                email: data[i][0],
+                name: data[i][1] || 'Unknown'
+            });
         }
         return teachers;
     },
@@ -222,7 +239,7 @@ const Model = {
                 id: data[i][0],
                 text: data[i][1],
                 type: data[i][2],
-                required: data[i][3]
+                required: String(data[i][3]).toLowerCase() === 'true'
             });
         }
         return questions;
@@ -346,13 +363,14 @@ const Model = {
         const sheet = this.getDb().getSheetByName(this.SHEET_RESPONSES);
         const data = sheet.getDataRange().getValues();
         const responses = [];
+        const teachers = this.getTeachers(); // Get list of teachers
 
         for (let i = 1; i < data.length; i++) {
             if (data[i][2] === targetGroup) {
                 responses.push({
                     questionId: data[i][3],
-                    value: data[i][4]
-                    // NO REVIEWER EMAIL
+                    value: data[i][4],
+                    isTeacher: teachers.includes(data[i][1]) // Check if reviewer is teacher
                 });
             }
         }
