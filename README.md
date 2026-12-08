@@ -67,28 +67,25 @@ flowchart TD
 
 ### Integración en Google Sheets
 
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/menu.png" alt="Menú de administración en Google Sheets" width="100%" />
-      <br /><sub><em>Menú de administración en Google Sheets</em></sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/asistente-despliegue.png" alt="Asistente de despliegue y registro de URL /exec" width="100%" />
-      <br /><sub><em>Asistente de despliegue y registro de la URL <code>/exec</code></em></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/abrir-proyectar.png" alt="Acceso rápido y código QR SVG nativo" width="100%" />
-      <br /><sub><em>Acceso rápido, código QR SVG y proyector <code>?qr=1</code></em></sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/panel-admin-animado.gif" alt="Panel de administración en Sheets con estado del libro en acordeón" width="100%" />
-      <br /><sub><em>Panel de administración, mantenimiento y estado del libro</em></sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/menu.png" alt="Menú de administración en Google Sheets" width="420" />
+  <br /><sub><em>Menú de administración en Google Sheets</em></sub>
+</p>
+
+<p align="center">
+  <img src="assets/asistente-despliegue.png" alt="Asistente de despliegue y registro de URL /exec" width="640" />
+  <br /><sub><em>Asistente de despliegue y registro de la URL <code>/exec</code></em></sub>
+</p>
+
+<p align="center">
+  <img src="assets/abrir-proyectar.png" alt="Acceso rápido y código QR SVG nativo" width="560" />
+  <br /><sub><em>Acceso rápido, código QR SVG y proyector <code>?qr=1</code></em></sub>
+</p>
+
+<p align="center">
+  <img src="assets/panel-admin-animado.gif" alt="Panel de administración en Sheets con estado del libro en acordeón" width="660" />
+  <br /><sub><em>Panel de administración, mantenimiento y estado del libro</em></sub>
+</p>
 
 ### WebApp: informes, participación y gestión docente
 
@@ -110,28 +107,27 @@ flowchart TD
 <details>
 <summary><strong>Ver más capturas del panel docente (seguimiento, grupos, cuestionario y estudiantes)</strong></summary>
 <br />
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/seguimiento.png" alt="Panel de control e histórico de respuestas" width="100%" />
-      <br /><sub><em>Panel de control y registro cronológico de respuestas</em></sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/grupos.png" alt="Gestión de grupos y proyectos con portadas 4:3" width="100%" />
-      <br /><sub><em>Equipos y proyectos evaluados</em></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/editar-cuestionario.png" alt="Editor de cuestionario con identificadores estables" width="100%" />
-      <br /><sub><em>Diseño del cuestionario con identificadores estables</em></sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/importar-estudiantes.png" alt="Importación CSV y listado de estudiantes" width="100%" />
-      <br /><sub><em>Importación CSV y gestión del alumnado</em></sub>
-    </td>
-  </tr>
-</table>
+
+<p align="center">
+  <img src="assets/seguimiento.png" alt="Panel de control e histórico de respuestas" width="88%" />
+  <br /><sub><em>Panel de control y registro cronológico de respuestas</em></sub>
+</p>
+
+<p align="center">
+  <img src="assets/grupos.png" alt="Gestión de grupos y proyectos con portadas 4:3" width="88%" />
+  <br /><sub><em>Equipos y proyectos evaluados</em></sub>
+</p>
+
+<p align="center">
+  <img src="assets/editar-cuestionario.png" alt="Editor de cuestionario con identificadores estables" width="88%" />
+  <br /><sub><em>Diseño del cuestionario con identificadores estables</em></sub>
+</p>
+
+<p align="center">
+  <img src="assets/importar-estudiantes.png" alt="Importación CSV y listado de estudiantes" width="88%" />
+  <br /><sub><em>Importación CSV, pegado desde Sheets/Excel y gestión del alumnado</em></sub>
+</p>
+
 </details>
 
 ---
