@@ -108,7 +108,7 @@ function menuOpenAdminModal() {
   const output = template.evaluate()
     .setWidth(580)
     .setHeight(610);
-  SpreadsheetApp.getUi().showModalDialog(output, 'Administración · Peer Review');
+  SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
 /**
