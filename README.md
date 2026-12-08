@@ -13,11 +13,11 @@
 Aplicación web autocontenida en **Google Apps Script (`HtmlService`)** ligada a **Google Sheets** para gestionar sesiones presenciales de *playtesting* y evaluación entre pares de proyectos de videojuegos, optimizada para **uso desde teléfono móvil** (alumnado) y panel de control en tiempo real (profesorado).
 
 > [!NOTE]
-> Diseñada siguiendo arquitectura **Zero Trust** para Google Apps Script: identidad *Fail-Closed*, mínimo privilegio (`@OnlyCurrentDoc` y scopes mínimos), concurrencia transaccional con `LockService`, interfaz 100 % autocontenida sin CDNs externos y verificación local automatizada en Node.js.
+> Diseñada siguiendo arquitectura **Zero Trust** para Google Apps Script: identidad *fail-closed*, mínimo privilegio (`@OnlyCurrentDoc` y scopes mínimos), concurrencia transaccional con `LockService`, interfaz 100 % autocontenida sin CDNs externos y verificación local automatizada en Node.js.
 
 ---
 
-## Arquitectura y Flujo de Datos
+## Arquitectura y flujo de datos
 
 ```mermaid
 ---
@@ -27,23 +27,23 @@ config:
     padding: 14
 ---
 flowchart TD
-  U["Navegador móvil o escritorio<br/>(Alumnado / Profesorado)"]
+  U["Navegador móvil o escritorio<br/>(alumnado / profesorado)"]
   S["Menú Google Sheets<br/>(onOpen)"]
 
-  U -->|"google.script.run · api*"| W["Code.gs<br/>(WebApp + Guardias Zero Trust)"]
+  U -->|"google.script.run · api*"| W["Code.gs<br/>(WebApp + guardias Zero Trust)"]
   S -->|"assertSpreadsheetAdmin_<br/>+ dialogToken"| M["Modales en Sheets<br/>(Admin · Despliegue · QR · Acerca de)"]
 
   W -->|"resolveIdentity_<br/>evaluateAccess_"| D["Model_.gs<br/>(ScriptLock + ScriptCache)"]
   M -->|"apiAdmin*"| D
 
-  D -->|"Lectura / Escritura atómica<br/>+ Anti-Formula Injection"| SH["Google Sheets<br/>Config · Profesorado · Grupos · Estudiantes<br/>Preguntas · Respuestas · Auditoría"]
+  D -->|"Lectura y escritura atómica<br/>+ protección contra inyección de fórmulas"| SH["Google Sheets<br/>Config · Profesorado · Grupos · Estudiantes<br/>Preguntas · Respuestas · Auditoría"]
 ```
 
 ---
 
 ## Características principales
 
-### Experiencia *Mobile-First* para sesiones de *playtesting*
+### Experiencia *mobile-first* para sesiones de *playtesting*
 - **Acceso directo mediante QR en el aula**: proyector QR a pantalla completa (`?qr=1`) generado de forma nativa en SVG (`QrCodeScript.html`, sin dependencias externas) para que el alumnado entre desde el móvil al instante.
 - **Escala 1–10 táctil**: botones en cuadrícula accesibles para el pulgar (≥ 46 px de alto, `role="radiogroup"`), en lugar de deslizadores incómodos en pantallas táctiles.
 - **Progreso siempre visible**: tarjeta *Tu progreso de evaluación* con barra de avance, porcentaje y chips interactivos separados en `Pendientes`, `Evaluados` y, cuando aplica, `Autoevaluación (opcional)`, además de un modal de selección ordenado con los proyectos pendientes primero y filtros rápidos (`Todos` / `Pendientes` / `Evaluados`).
@@ -132,13 +132,13 @@ flowchart TD
 
 ---
 
-## Capas de Seguridad (`Zero Trust`)
+## Capas de seguridad (`Zero Trust`)
 
 1. **Mínimo privilegio (`appsscript.json` + `@OnlyCurrentDoc`)**:
    - WebApp desplegada con `"executeAs": "USER_DEPLOYING"` y `"access": "DOMAIN"`, con los 3 scopes mínimos: `spreadsheets.currentonly`, `userinfo.email` y `script.container.ui`.
 2. **Superficie RPC estricta (sufijo `_`)**:
    - Todas las funciones internas y helpers terminan en `_`. Solo la lista blanca pública (`doGet`, `onOpen`, comandos de menú y endpoints `api*`) es invocable desde `google.script.run`.
-3. **Identidad *Fail-Closed* y listas de acceso**:
+3. **Identidad *fail-closed* y listas de acceso**:
    - Rechazo inmediato si `Session.getActiveUser().getEmail()` llega vacío (`NO_SESSION_EMAIL`), evitando escaladas por filas en blanco en Sheets.
    - Precedencia estricta: `blacklist` (sin exención docente) → `Profesorado`/`Estudiantes` → `allowedDomains` → `maintenanceMode`.
 4. **Defensa lateral WebApp ↔ Sheets (`dialogToken`)**:
@@ -149,12 +149,12 @@ flowchart TD
    - Todas las escrituras se ejecutan bajo `LockService.getScriptLock()` con reescritura atómica (sin borrar toda la hoja antes de escribir) y neutralización de *Formula Injection* (`^[=+\-@\t\r]` → prefijo `'`).
    - Si `structureLocked` está activado, `apiSaveQuestions`, `apiSaveGroups` y `apiSaveStudents` rechazan cualquier cambio en servidor (`STRUCTURE_LOCKED`).
    - El frontend escapa todo contenido dinámico (`escapeHtml`) y valida enlaces externos e imágenes (`https://` estricto).
-6. **Modo simulación (`DEBUG`) *Fail-Safe***:
+6. **Modo simulación (`DEBUG`) *fail-safe***:
    - `DEV_IMPERSONATE_ENABLED_ = false` por defecto, requiere coincidencia con el desplegador (`realEmail === effectiveEmail`), muestra un banner persistente y bloquea cualquier escritura (`IMPERSONATION_READ_ONLY`).
 
 ---
 
-## Estructura del Repositorio
+## Estructura del repositorio
 
 ```text
 .
@@ -184,7 +184,7 @@ flowchart TD
 
 ---
 
-## Estructura de la Hoja de Cálculo
+## Estructura de la hoja de cálculo
 
 El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no destructiva estas 7 pestañas y aplica reglas de validación:
 
@@ -208,7 +208,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 > [!WARNING]
 > Nunca subas tu `.clasp.json` (`scriptId`), correos reales de alumnado o IDs privados de Drive/Sheets a un repositorio público.
 
-### Opción A: Copia manual en el editor de Apps Script
+### Opción A: copia manual en el editor de Apps Script
 1. Crea una nueva hoja de cálculo en Google Sheets y abre **Extensiones → Apps Script**.
 2. En **Configuración del proyecto**, marca **Mostrar el archivo de manifiesto "appsscript.json" en el editor** y sustituye su contenido por [`appsscript.json`](appsscript.json).
 3. Crea los archivos de script (`Config.gs`, `Model.gs`, `Code.gs`) y los archivos HTML (`index`, `css`, `js`, `AdminModal`, `DeployDialog`, `OpenWebAppDialog`, `QrCodeScript`, `AboutDialog`, `DialogStyles`) copiando el contenido correspondiente (y elimina `Código.gs` vacío si existiera).
@@ -218,7 +218,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
    - **Quién tiene acceso:** Usuarios de tu dominio (`DOMAIN`)
 6. Copia la URL `/exec` generada, abre **🎮 Peer Review → 🚀 Configurar URL de WebApp** y guárdala para habilitar **🌐 Abrir / Proyectar WebApp** (con código QR SVG y modo proyector `?qr=1` a pantalla completa).
 
-### Opción B: Despliegue mediante `clasp`
+### Opción B: despliegue mediante `clasp`
 1. Clona este repositorio en tu equipo, instala y autentica `clasp` en local (`clasp login`).
 2. Copia [`.clasp.json.example`](.clasp.json.example) como `.clasp.json` (ignorado por `.gitignore`, al igual que cualquier variante `.clasp.*.json` para separar entornos `dev`/plantilla) e introduce tu `scriptId`.
 3. Ejecuta las pruebas locales y sube únicamente los archivos permitidos por `.claspignore`:
@@ -228,7 +228,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
    ```
 4. Recarga la hoja de cálculo, ejecuta **Inicializar / Reparar hojas**, publica la WebApp desde el editor de Apps Script y registra su URL en **🚀 Configurar URL de WebApp**.
 
-### Opción C: Despliegue desde GitHub con *Google Apps Script GitHub Assistant*
+### Opción C: despliegue desde GitHub con *Google Apps Script GitHub Assistant*
 1. Haz *fork* de este repositorio en tu cuenta de GitHub (o impórtalo si prefieres mantener una copia privada).
 2. Instala en Chrome/Chromium la extensión [Google Apps Script GitHub Assistant](https://github.com/leonhartX/gas-github) y autentícala con tu cuenta de GitHub.
 3. Crea una nueva hoja de cálculo en Google Sheets, abre **Extensiones → Apps Script** y activa **Mostrar el archivo de manifiesto "appsscript.json" en el editor** en **Configuración del proyecto**.
@@ -237,7 +237,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 
 ---
 
-## Verificación Local (Sin dependencias)
+## Verificación local (sin dependencias)
 
 Antes de cada `clasp push` o commit (y de forma automática en GitHub Actions mediante [`.github/workflows/verify.yml`](.github/workflows/verify.yml) sin exponer credenciales de `clasp`), ejecuta la suite de verificación en Node.js (usa únicamente módulos nativos `fs`, `path`, `vm`, `assert` y `crypto`):
 
@@ -249,7 +249,7 @@ Comprueba automáticamente:
 1. Manifiesto (`V8`, `USER_DEPLOYING`, `DOMAIN`), scopes mínimos, `@OnlyCurrentDoc` e higiene de repositorio.
 2. Compilación de todos los `.gs` y bloques `<script>` de `.html`, coincidencia exacta con los 23 endpoints públicos y ausencia de CDNs externos.
 3. Contrato completo `google.script.run` cliente-servidor y validación de `DIALOG_TOKEN` en los modales administrativos.
-4. Simulación VM de Apps Script cubriendo *Fail-Closed*, precedencia de listas de acceso, defensa contra escalada lateral, RLS de `isTeacher` y `classAverages`, cálculo de media global no ponderada, autoevaluación retroactiva en 3 estados, validación de encuestas, *Formula Injection*, `LockService` sin reentrancia, coerción numérica, impersonación segura, registro de URL `/exec`, matriz de participación + enlace Gmail CCO, progreso del alumnado, codificador QR SVG y utilidades cliente.
+4. Simulación VM de Apps Script cubriendo *fail-closed*, precedencia de listas de acceso, defensa contra escalada lateral, RLS de `isTeacher` y `classAverages`, cálculo de media global no ponderada, autoevaluación retroactiva en 3 estados, candado de estructura (`structureLocked`), validación de encuestas, *Formula Injection*, `LockService` sin reentrancia, coerción numérica, impersonación segura, registro de URL `/exec`, matriz de participación + enlace Gmail CCO, progreso del alumnado, codificador QR SVG y utilidades cliente.
 
 ---
 
