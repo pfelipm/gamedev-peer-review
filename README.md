@@ -54,6 +54,82 @@ flowchart TD
 
 ---
 
+## Recorrido visual
+
+### Integración en Google Sheets
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/menu.png" alt="Menú de administración en Google Sheets" width="100%" />
+      <br /><sub><em>Menú de administración en Google Sheets</em></sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/asistente-despliegue.png" alt="Asistente de despliegue y registro de URL /exec" width="100%" />
+      <br /><sub><em>Asistente de despliegue y registro de la URL <code>/exec</code></em></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/abrir-proyectar.png" alt="Acceso rápido y código QR SVG nativo" width="100%" />
+      <br /><sub><em>Acceso rápido, código QR SVG y proyector <code>?qr=1</code></em></sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/panel-admin-animado.gif" alt="Panel de administración en Sheets con estado del libro en acordeón" width="100%" />
+      <br /><sub><em>Panel de administración, mantenimiento y estado del libro</em></sub>
+    </td>
+  </tr>
+</table>
+
+### WebApp: informes, participación y gestión docente
+
+<p align="center">
+  <img src="assets/informe-grupo-animado.gif" alt="Informe de grupo con radar SVG panorámico, media global superpuesta y comentarios escritos" width="88%" />
+  <br /><sub><em>Informe de grupo: gráfico radar SVG panorámico, media global superpuesta y comentarios escritos</em></sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/participacion.png" alt="Matriz de participación con filtros, ordenación, progreso y notificación en Gmail" width="100%" />
+      <br /><sub><em>Matriz de participación, filtros y notificación en Gmail (CCO)</em></sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/evaluar-grupo.png" alt="Formulario de evaluación con escala 1–10 táctil" width="100%" />
+      <br /><sub><em>Evaluación de proyecto con escala 1–10 táctil</em></sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>Ver más capturas del panel docente (seguimiento, grupos, cuestionario y estudiantes)</strong></summary>
+<br />
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/seguimiento.png" alt="Panel de control e histórico de respuestas" width="100%" />
+      <br /><sub><em>Panel de control y registro cronológico de respuestas</em></sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/grupos.png" alt="Gestión de grupos y proyectos con portadas 4:3" width="100%" />
+      <br /><sub><em>Equipos y proyectos evaluados</em></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/editar-cuestionario.png" alt="Editor de cuestionario con identificadores estables" width="100%" />
+      <br /><sub><em>Diseño del cuestionario con identificadores estables</em></sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="assets/importar-estudiantes.png" alt="Importación CSV y listado de estudiantes" width="100%" />
+      <br /><sub><em>Importación CSV y gestión del alumnado</em></sub>
+    </td>
+  </tr>
+</table>
+</details>
+
+---
+
 ## Capas de Seguridad (`Zero Trust`)
 
 1. **Mínimo privilegio (`appsscript.json` + `@OnlyCurrentDoc`)**:
@@ -92,8 +168,7 @@ flowchart TD
 ├── QrCodeScript.html                # Generador QR ISO/IEC 18004 en SVG nativo (0 deps)
 ├── AboutDialog.html                 # Modal de atribución con banner WebP Base64 embebido
 ├── DialogStyles.html                # Estilos compartidos para diálogos de Sheets
-├── assets/
-│   └── banner.jpg                   # Banner gráfico pixel art del README (excluido de clasp)
+├── assets/                          # Banner y capturas de pantalla del README (excluido de clasp)
 ├── .github/
 │   └── workflows/
 │       └── verify.yml               # CI automático en GitHub Actions sin credenciales
