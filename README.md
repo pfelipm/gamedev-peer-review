@@ -25,7 +25,7 @@ flowchart TD
   S["Menú Google Sheets<br/>(onOpen)"]
 
   U -->|"google.script.run · api*"| W["Code.gs<br/>(WebApp + Guardias Zero Trust)"]
-  S -->|"assertSpreadsheetAdmin_<br/>+ dialogToken"| M["AdminModal.html / AboutDialog.html<br/>(Administración y atribución)"]
+  S -->|"assertSpreadsheetAdmin_<br/>+ dialogToken"| M["Modales en Sheets<br/>(Admin · Despliegue · QR · Acerca de)"]
 
   W -->|"resolveIdentity_<br/>evaluateAccess_"| D["Model_.gs<br/>(ScriptLock + ScriptCache)"]
   M -->|"apiAdmin*"| D
@@ -38,15 +38,17 @@ flowchart TD
 ## Características principales
 
 ### Experiencia *Mobile-First* para sesiones de *playtesting*
+- **Acceso directo mediante QR en el aula**: proyector QR a pantalla completa (`?qr=1`) generado de forma nativa en SVG (`QrCodeScript.html`, sin dependencias externas) para que el alumnado entre desde el móvil al instante.
 - **Escala 1–10 táctil**: botones en cuadrícula accesibles para el pulgar (≥ 46 px de alto, `role="radiogroup"`), en lugar de deslizadores incómodos en pantallas táctiles.
-- **Selección visual de proyectos**: tarjetas 4:3 con indicador de progreso (*X de Y proyectos evaluados*) y estado (`Pendiente` / `Evaluado`).
-- **Gráfico radar SVG nativo + resumen numérico**: renderizado nítido sin librerías externas, adaptable a pantallas estrechas junto a barras de media por criterio y comentarios escritos.
+- **Progreso siempre visible**: tarjeta *Tu progreso de evaluación* con barra de avance, porcentaje y chips interactivos separados en `Pendientes`, `Evaluados` y, cuando aplica, `Autoevaluación (opcional)`, además de un modal de selección ordenado con los proyectos pendientes primero y filtros rápidos (`Todos` / `Pendientes` / `Evaluados`).
+- **Gráfico radar SVG panorámico + comparativa con la media global**: renderizado nítido (`560×390`, adaptable a móvil) acompañado de tarjetas de barras por criterio y comentarios escritos. Cuando el profesorado habilita la comparativa, el alumnado puede ver y alternar la media global de todos los grupos superpuesta en el radar (polígono discontinuo ámbar) y marcada sobre cada barra.
 - **Sin dependencias CDN externas**: estilos CSS propios, tipografía del sistema y SVG inline; funciona con rapidez y cumple requisitos de privacidad en redes universitarias o escolares.
 
 ### Panel docente en tiempo real
-- Interruptores operativos en vivo: `Encuesta activa`, `Mostrar feedback al alumnado`, `Permitir autoevaluación` y `Destacar feedback docente`.
+- **Controles operativos en vivo**: `Encuesta activa`, `Mostrar feedback al alumnado`, selector de **Autoevaluación** en 3 estados (`Desactivada` / `Opcional` / `Obligatoria`, retroactivo y no destructivo), `Destacar feedback docente`, `Mostrar media global al alumnado` y botón **Proyectar QR** a pantalla completa con fondo opaco para ocultar datos del alumnado al proyectar.
+- **Informe de grupo con comparativa global**: el profesorado dispone siempre de la **media global no ponderada** entre todos los grupos (media de las medias por grupo, para evitar sesgos cuando un equipo recibe más evaluaciones) tanto en el radar como en las tarjetas de barras, con casilla local para mostrarla u ocultarla al instante.
 - **Seguimiento de respuestas**: filtros por grupo y revisor, alternancia entre nombre y correo, ordenación cronológica y paginación.
-- **Matriz de participación**: tabla con cabecera y primera columna fijadas, conmutación de profesorado y **exportación CSV segura** (BOM UTF-8, RFC 4180 y protección contra *Formula Injection*).
+- **Matriz de participación**: tabla con cabecera y primera columna fijadas, columna de **Progreso (`x/y`)**, conmutación de profesorado, búsqueda en vivo por revisor (nombre o correo, insensible a tildes), filtro por grupo, casilla **Solo feedback incompleto** (respetando de forma retroactiva el modo de autoevaluación), ordenación asc/desc por **Revisor** y **Grupo**, botón **Notificar en Gmail** en CCO + **Copiar correos** sobre la selección filtrada (sin requerir scopes adicionales de Gmail) y **exportación CSV segura** (`1`, `0`, `OPC`, `N/A`, BOM UTF-8, RFC 4180 y protección contra *Formula Injection*).
 - **Diseño del cuestionario**: reordenación de preguntas conservando identificadores estables (`Q1`, `Q2`, ...) para no corromper respuestas históricas.
 - **Gestión de grupos y estudiantes**: importación CSV tolerante a `,`/`;` y comillas, validación `https://` de portadas y alta manual.
 
@@ -65,6 +67,7 @@ flowchart TD
    - El panel administrativo de la hoja de cálculo genera un `dialogToken` UUID efímero en `CacheService` ligado al administrador real; todas las llamadas `apiAdmin*` exigen tanto `assertSpreadsheetAdmin_` como el token vigente.
 5. **RLS, concurrencia y saneamiento**:
    - Cuando `highlightTeacherFeedback` es `false`, el servidor **omite** el campo `isTeacher` y baraja el orden de los comentarios anónimos enviados al alumnado.
+   - Cuando `showClassAverage` es `false`, `apiGetMyGroupFeedback` **omite** por completo `classAverages` en la respuesta al alumnado (mientras el profesorado mantiene la referencia en su informe docente).
    - Todas las escrituras se ejecutan bajo `LockService.getScriptLock()` con reescritura atómica (sin borrar toda la hoja antes de escribir) y neutralización de *Formula Injection* (`^[=+\-@\t\r]` → prefijo `'`).
    - El frontend escapa todo contenido dinámico (`escapeHtml`) y valida enlaces externos e imágenes (`https://` estricto).
 6. **Modo simulación (`DEBUG`) *Fail-Safe***:
@@ -109,7 +112,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 
 | Pestaña | Columnas | Descripción |
 | :--- | :--- | :--- |
-| `Config` | `Key`, `Value` | Ajustes operativos (`surveyActive`, `showFeedback`, `allowSelfEval`, `highlightTeacherFeedback`), mantenimiento, branding (`appTitle`, `appSubtitle`, `primaryColor`, `privacyUrl`) y listas (`blacklist`, `allowedDomains`). |
+| `Config` | `Key`, `Value` | Ajustes operativos (`surveyActive`, `showFeedback`, `allowSelfEval`, `requireSelfEval`, `highlightTeacherFeedback`, `showClassAverage`), mantenimiento, branding (`appTitle`, `appSubtitle`, `primaryColor`, `privacyUrl`) y listas (`blacklist`, `allowedDomains`). |
 | `Profesorado` | `Email`, `Name` | Docentes con acceso completo al panel de control y evaluación. |
 | `Grupos` | `Code`, `Name`, `GameTitle`, `ImageURL` | Equipos y proyectos evaluados (imágenes opcionales `https://` en formato 4:3). |
 | `Estudiantes` | `Name`, `Email`, `GroupCode` | Alumnado autorizado y grupo al que pertenece. |
@@ -158,4 +161,10 @@ Comprueba automáticamente:
 1. Manifiesto (`V8`, `USER_DEPLOYING`, `DOMAIN`), scopes mínimos, `@OnlyCurrentDoc` e higiene de repositorio.
 2. Compilación de todos los `.gs` y bloques `<script>` de `.html`, coincidencia exacta con los 23 endpoints públicos y ausencia de CDNs externos.
 3. Contrato completo `google.script.run` cliente-servidor y validación de `DIALOG_TOKEN` en los modales administrativos.
-4. Simulación VM de Apps Script cubriendo *Fail-Closed*, precedencia de listas de acceso, defensa contra escalada lateral, RLS de `isTeacher`, validación de encuestas, *Formula Injection*, `LockService` sin reentrancia, coerción numérica, impersonación segura, registro de URL `/exec`, codificador QR SVG y utilidades cliente.
+4. Simulación VM de Apps Script cubriendo *Fail-Closed*, precedencia de listas de acceso, defensa contra escalada lateral, RLS de `isTeacher` y `classAverages`, cálculo de media global no ponderada, autoevaluación retroactiva en 3 estados, validación de encuestas, *Formula Injection*, `LockService` sin reentrancia, coerción numérica, impersonación segura, registro de URL `/exec`, matriz de participación + enlace Gmail CCO, progreso del alumnado, codificador QR SVG y utilidades cliente.
+
+---
+
+## Agradecimientos
+
+Un agradecimiento muy especial a mis **estudiantes del curso 2025/26**, para quienes preparé esta aplicación y a quienes recuerdo con especial cariño por coincidir con mi reincorporación a la docencia universitaria como profesor asociado tras casi 15 años fuera de ella. Sus sesiones de *playtesting* y su entusiasmo fueron el mejor impulso para dar forma a esta herramienta.
