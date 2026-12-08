@@ -232,11 +232,12 @@
         <!-- Pestaña: Estudiantes -->
         <div id="teacher-tab-students" class="hidden stack-md">
           <section class="card stack-sm">
-            <h3 style="margin:0;font-size:18px;font-weight:700;">Importar estudiantes desde CSV</h3>
-            <p style="margin:0;font-size:13px;color:var(--text-muted);">Formato: <code>Nombre, Correo, CódigoGrupo</code> (uno por línea; admite coma o punto y coma)</p>
+            <h3 style="margin:0;font-size:18px;font-weight:700;">Importar estudiantes (CSV o pegar desde Sheets / Excel)</h3>
+            <p style="margin:0;font-size:13px;color:var(--text-muted);">Formato: <code>Nombre, Correo, CódigoGrupo</code> (uno por línea; admite coma, punto y coma o tabulador; el grupo es opcional y se ignora la cabecera).</p>
             <textarea id="csv-input" class="textarea" rows="4" placeholder="Nombre Apellido, estudiante@ejemplo.edu, G01"></textarea>
+            <div id="csv-import-feedback" class="notice-info hidden" role="status" aria-live="polite"></div>
             <div style="display:flex;justify-content:flex-end;">
-              <button type="button" id="btn-import-csv" class="btn">Procesar CSV</button>
+              <button type="button" id="btn-import-csv" class="btn">Añadir al listado</button>
             </div>
           </section>
 

@@ -879,6 +879,24 @@ function runVmSecurityAndRegressionSuite() {
   assert.strictEqual(parsedCsv[0].name, 'Pérez, Ana');
   assert.strictEqual(parsedCsv[1].group, '101');
 
+  // Pegado directo desde Sheets/Excel (TSV con fila de 2 columnas sin grupo)
+  const parsedTsv = utils.parseStudentsImport('Nombre y apellidos\tCorreo\tGrupo\nAna Ruiz\tana.ruiz@uni.edu\tG01\nBeto Sol\tbeto@uni.edu');
+  assert.strictEqual(parsedTsv.headerSkipped, true);
+  assert.strictEqual(parsedTsv.invalidCount, 0);
+  assert.strictEqual(parsedTsv.records.length, 2);
+  assert.strictEqual(parsedTsv.records[1].email, 'beto@uni.edu');
+  assert.strictEqual(parsedTsv.records[1].group, '');
+
+  // Comas dentro de comillas no confunden delimitador `;`, más BOM UTF-8, cabecera alternativa y líneas inválidas
+  const parsedQuotedSemi = utils.parseStudentsImport('"García, López, Ana";ana@uni.edu;G01\n"Ruiz, Juan";juan@uni.edu;G02');
+  assert.strictEqual(parsedQuotedSemi.records.length, 2);
+  assert.strictEqual(parsedQuotedSemi.records[0].name, 'García, López, Ana');
+
+  const parsedBomAndInvalid = utils.parseStudentsImport('\uFEFFAlumno,Correo electrónico,Grupo\nEva,eva@uni.edu,G01\nSinArroba,correo-malo,G01\nSoloNombre');
+  assert.strictEqual(parsedBomAndInvalid.headerSkipped, true);
+  assert.strictEqual(parsedBomAndInvalid.records.length, 1);
+  assert.strictEqual(parsedBomAndInvalid.invalidCount, 2);
+
   const svg = utils.renderRadarSvgMarkup(
     [{ id: 'Q1', text: 'Arte <script>' }, { id: 'Q2', text: 'Audio' }, { id: 'Q3', text: 'Jugabilidad' }],
     [{ questionId: 'Q1', value: '9' }, { questionId: 'Q2', value: 42 }, { questionId: 'Q3', value: '8' }]

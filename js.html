@@ -70,31 +70,89 @@
         return out;
       },
 
-      parseCsvText: function (text) {
-        const rawLines = String(text || '')
+      detectCsvDelimiter: function (line) {
+        const s = String(line || '');
+        let inQuotes = false;
+        let tabs = 0;
+        let semis = 0;
+        let commas = 0;
+        for (let i = 0; i < s.length; i++) {
+          const ch = s[i];
+          if (ch === '"') {
+            if (inQuotes && s[i + 1] === '"') {
+              i++;
+            } else {
+              inQuotes = !inQuotes;
+            }
+          } else if (!inQuotes) {
+            if (ch === '\t') tabs++;
+            else if (ch === ';') semis++;
+            else if (ch === ',') commas++;
+          }
+        }
+        if (tabs > 0) return '\t';
+        if (semis > 0 && semis >= commas) return ';';
+        return ',';
+      },
+
+      parseStudentsImport: function (text) {
+        const cleaned = String(text || '').replace(/^\uFEFF/, '');
+        const rawLines = cleaned
           .replace(/\r\n/g, '\n')
           .replace(/\r/g, '\n')
           .split('\n')
           .map(function (l) { return l.trim(); })
           .filter(Boolean);
 
-        if (rawLines.length === 0) return [];
-        const first = rawLines[0];
-        const delimiter = (first.split(';').length > first.split(',').length) ? ';' : ',';
+        if (rawLines.length === 0) {
+          return { records: [], invalidCount: 0, headerSkipped: false };
+        }
 
+        const delimiter = PeerReviewUtils.detectCsvDelimiter(rawLines[0]);
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         const records = [];
+        let invalidCount = 0;
+        let headerSkipped = false;
+
         rawLines.forEach(function (line, idx) {
           const parts = PeerReviewUtils.parseCsvLine(line, delimiter);
-          if (parts.length < 3) return;
+          if (parts.length < 2) {
+            invalidCount++;
+            return;
+          }
           const name = parts[0];
-          const email = parts[1].toLowerCase();
-          const group = parts[2];
-          if (idx === 0 && (email === 'email' || email === 'correo') && (name.toLowerCase() === 'name' || name.toLowerCase() === 'nombre')) {
+          const rawEmail = parts[1];
+          const email = rawEmail.toLowerCase();
+          const group = parts.length >= 3 ? parts[2] : '';
+
+          if (
+            idx === 0 &&
+            rawEmail.indexOf('@') === -1 &&
+            (
+              /^(email|e-mail|mail|correo(\s+electr[oó]nico)?)$/i.test(rawEmail) ||
+              /^(name|nombre|nombre\s+y\s+apellidos?|apellidos?|alumn[oa]|estudiante|participante|revisor)$/i.test(name)
+            )
+          ) {
+            headerSkipped = true;
+            return;
+          }
+
+          if (!name || !emailRegex.test(email)) {
+            invalidCount++;
             return;
           }
           records.push({ name: name, email: email, group: group });
         });
-        return records;
+
+        return {
+          records: records,
+          invalidCount: invalidCount,
+          headerSkipped: headerSkipped
+        };
+      },
+
+      parseCsvText: function (text) {
+        return PeerReviewUtils.parseStudentsImport(text).records;
       },
 
       wrapLabel: function (text, maxChars) {
@@ -1470,11 +1528,8 @@
 
       importCSV: function () {
         const inputEl = document.getElementById('csv-input');
-        const records = PeerReviewUtils.parseCsvText(inputEl.value);
-        if (records.length === 0) {
-          ui.showToast('No se detectaron líneas válidas (Nombre, Correo, CódigoGrupo).', 'error');
-          return;
-        }
+        const feedbackEl = document.getElementById('csv-import-feedback');
+        const parsed = PeerReviewUtils.parseStudentsImport(inputEl.value);
 
         const existingEmails = new Set();
         document.querySelectorAll('#students-table-body .student-row .s-email').forEach(function (inp) {
@@ -1487,8 +1542,7 @@
         let duplicates = 0;
         let unknownGroups = 0;
 
-        records.forEach(function (rec) {
-          if (!rec.name || !rec.email) return;
+        parsed.records.forEach(function (rec) {
           if (existingEmails.has(rec.email)) {
             duplicates++;
             return;
@@ -1501,11 +1555,38 @@
           added++;
         });
 
-        inputEl.value = '';
-        let msg = 'Añadidos ' + added + ' estudiantes.';
-        if (duplicates) msg += ' Omitidos ' + duplicates + ' duplicados.';
-        if (unknownGroups) msg += ' Aviso: ' + unknownGroups + ' con grupo no creado aún.';
-        ui.showToast(msg, unknownGroups ? 'info' : 'success');
+        const invalid = parsed.invalidCount || 0;
+        if (added === 0 && duplicates === 0 && invalid === 0) {
+          if (feedbackEl) {
+            feedbackEl.textContent = '';
+            feedbackEl.classList.add('hidden');
+          }
+          ui.showToast('Pega al menos una línea válida (Nombre, Correo y opcionalmente CódigoGrupo).', 'error');
+          return;
+        }
+
+        const parts = [];
+        parts.push(
+          added > 0
+            ? ('Añadidos ' + added + (added === 1 ? ' estudiante' : ' estudiantes') + ' al listado')
+            : 'No se añadió ningún estudiante nuevo'
+        );
+        if (duplicates) parts.push(duplicates + (duplicates === 1 ? ' duplicado omitido' : ' duplicados omitidos'));
+        if (invalid) parts.push(invalid + (invalid === 1 ? ' línea no válida omitida' : ' líneas no válidas omitidas'));
+        if (unknownGroups) parts.push(unknownGroups + ' con grupo aún no creado');
+
+        let msg = parts.join(' · ') + '.';
+        if (added > 0) {
+          msg += ' Pulsa «Guardar estudiantes» para guardar los cambios.';
+          inputEl.value = '';
+        }
+
+        const isWarn = invalid > 0 || unknownGroups > 0 || added === 0;
+        if (feedbackEl) {
+          feedbackEl.textContent = msg;
+          feedbackEl.className = isWarn ? 'notice-warn' : 'notice-info';
+        }
+        ui.showToast(msg, added === 0 ? 'error' : (isWarn ? 'info' : 'success'));
       },
 
       saveStudents: function () {
@@ -1541,6 +1622,11 @@
               teacher.populateReviewerFilter();
               teacher.populateParticipationGroupFilter();
               teacher.renderParticipationMatrix();
+            }
+            const fbEl = document.getElementById('csv-import-feedback');
+            if (fbEl) {
+              fbEl.textContent = '';
+              fbEl.classList.add('hidden');
             }
             ui.hideLoading();
             ui.showToast('Estudiantes guardados.', 'success');
