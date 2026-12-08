@@ -15,7 +15,9 @@
       </div>
     </header>
 
-    <progress id="dlg-progress" class="dlg-progress" aria-label="Cargando estado"></progress>
+    <div id="dlg-progress" class="dlg-progress" role="progressbar" aria-label="Cargando estado">
+      <div class="dlg-progress-bar"></div>
+    </div>
 
     <main class="dlg-body" id="dlg-main" aria-busy="true">
       <div id="dlg-status" class="dlg-status" role="status" aria-live="polite"></div>
@@ -108,6 +110,7 @@
       const bar = document.getElementById('dlg-progress');
       main.setAttribute('aria-busy', busy ? 'true' : 'false');
       bar.classList.toggle('is-idle', !busy);
+      bar.setAttribute('aria-hidden', busy ? 'false' : 'true');
       ['btn-repair', 'btn-cache', 'btn-save'].forEach(function (id) {
         document.getElementById(id).disabled = busy;
       });
