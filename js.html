@@ -1,1292 +1,1769 @@
 <script>
-    /**
-     * Client-side Logic
-     */
-
-    console.log("Script loading...");
-
-    window.app = {
-        state: {
-            userEmail: null,
-            isTeacher: false,
-            config: {},
-            studentData: null,
-            questions: [],
-            groups: [],
-            responses: [],
-            pagination: {
-                currentPage: 1,
-                rowsPerPage: 10,
-                sortOrder: 'desc', // 'desc' = newest first
-                filterGroup: 'ALL',
-                filterReviewer: 'ALL',
-                showNames: true,
-                showTeachers: false
-            }
-        },
-
-        init: function () {
-            google.script.run
-                .withSuccessHandler(this.onInitSuccess)
-                .withFailureHandler(this.onError)
-                .getInitialState();
-        },
-
-        onInitSuccess: function (data) {
-            app.state.userEmail = data.userEmail;
-            app.state.isTeacher = data.isTeacher;
-            app.state.config = data.config;
-            app.state.studentData = data.studentData;
-
-            document.getElementById('user-email').textContent = data.userEmail;
-            ui.hideLoading();
-
-            if (data.isTeacher) {
-                teacher.init();
-            } else {
-                if (!data.studentData) {
-                    ui.showToast("You are not registered as a student. Please contact your professor.", 'error');
-                    return;
-                }
-                student.init();
-            }
-        },
-
-        onError: function (error) {
-            ui.hideLoading();
-            ui.showToast("Error: " + error.message, 'error');
-        },
-
-        logout: function () {
-            // In GAS, we can't really "logout", but we can reload or show a message.
-            window.open('https://accounts.google.com/Logout', '_blank');
-        }
-    };
-
-    window.ui = {
-        showLoading: () => document.getElementById('loading-view').classList.remove('hidden'),
-        hideLoading: () => document.getElementById('loading-view').classList.add('hidden'),
-
-        showView: (viewId) => {
-            ['teacher-view', 'student-view', 'survey-form-view', 'feedback-results-view'].forEach(id => {
-                document.getElementById(id).classList.add('hidden');
-            });
-            document.getElementById(viewId).classList.remove('hidden');
-        },
-
-        openModal: (id) => {
-            document.getElementById(id).classList.remove('hidden');
-            document.getElementById(id).classList.add('flex');
-        },
-
-        closeModal: (id) => {
-            document.getElementById(id).classList.add('hidden');
-            document.getElementById(id).classList.remove('flex');
-        },
-
-        showToast: (message, type = 'info') => {
-            const container = document.getElementById('toast-container');
-            const toast = document.createElement('div');
-
-            const colors = {
-                success: 'bg-green-500',
-                error: 'bg-red-500',
-                info: 'bg-indigo-600'
-            };
-
-            toast.className = `${colors[type]} text-white px-6 py-4 rounded-xl shadow-lg transform transition-all duration-300 translate-y-10 opacity-0 flex items-center`;
-            toast.innerHTML = `
-      <span class="font-medium">${message}</span>
-      <button onclick="this.parentElement.remove()" class="ml-4 opacity-75 hover:opacity-100">✕</button>
-    `;
-
-            container.appendChild(toast);
-
-            // Animate in
-            requestAnimationFrame(() => {
-                toast.classList.remove('translate-y-10', 'opacity-0');
-            });
-
-            // Auto dismiss
-            setTimeout(() => {
-                toast.classList.add('opacity-0', 'translate-y-2');
-                setTimeout(() => toast.remove(), 300);
-            }, 5000);
-        }
-    };
+  (function () {
+    'use strict';
 
     /**
-     * Teacher Logic
+     * Utilidades puras compartidas (reutilizables y verificables en entorno aislado).
      */
-    window.teacher = {
-        init: function () {
-            ui.showView('teacher-view');
-            this.loadDashboard();
-        },
+    const PeerReviewUtils = {
+      escapeHtml: function (value) {
+        return String(value === null || value === undefined ? '' : value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      },
 
-        loadDashboard: function () {
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(this.renderDashboard.bind(this))
-                .withFailureHandler(app.onError)
-                .getTeacherDashboardData();
-        },
+      isSafeHttpsUrl: function (url) {
+        if (url === null || url === undefined) return false;
+        const s = String(url).trim();
+        if (!s || s.length > 1000) return false;
+        return /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#][^\s<>"']*)?$/i.test(s);
+      },
 
-        renderDashboard: function (data) {
-            try {
-                console.log("Rendering dashboard with data:", data);
+      validateHexColor: function (val, fallback) {
+        const fb = fallback || '#4f46e5';
+        if (val === null || val === undefined) return fb;
+        const s = String(val).trim();
+        return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s) ? s.toLowerCase() : fb;
+      },
 
-                if (!data) {
-                    throw new Error("Received no data from server. Please check the server logs.");
-                }
+      sanitizeCsvCell: function (value) {
+        let s = value === null || value === undefined ? '' : String(value);
+        if (/^[=+\-@\t\r]/.test(s)) {
+          s = "'" + s;
+        }
+        return '"' + s.replace(/"/g, '""') + '"';
+      },
 
-                app.state.questions = data.questions || [];
-                app.state.responses = data.responses || []; // Store responses for later use
-                app.state.teachers = data.teachers || []; // Store teachers for name mapping
-                app.state.students = data.students || []; // Store students
-                app.state.groups = data.groups || []; // Store groups
+      buildCsvContent: function (headers, rows) {
+        const lines = [];
+        lines.push(headers.map(PeerReviewUtils.sanitizeCsvCell).join(','));
+        rows.forEach(function (row) {
+          lines.push(row.map(PeerReviewUtils.sanitizeCsvCell).join(','));
+        });
+        return '\uFEFF' + lines.join('\r\n');
+      },
 
-                console.log("State populated:", {
-                    students: app.state.students.length,
-                    groups: app.state.groups.length,
-                    rawStudents: data.students,
-                    rawGroups: data.groups
-                });
-
-                // Stats
-                document.getElementById('stat-students').textContent = data.students ? data.students.length : 0;
-                document.getElementById('stat-groups').textContent = data.groups ? data.groups.length : 0;
-                document.getElementById('stat-responses').textContent = data.responses ? data.responses.length : 0;
-
-                // Config Toggles
-                if (data.config) {
-                    document.getElementById('toggle-survey-active').checked = !!data.config.surveyActive;
-                    document.getElementById('toggle-show-feedback').checked = !!data.config.showFeedback;
-                    document.getElementById('toggle-allow-self-eval').checked = !!data.config.allowSelfEval;
-                    document.getElementById('toggle-highlight-teacher').checked = !!data.config.highlightTeacherFeedback;
-                }
-
-                // Populate Filters
-                const groupFilter = document.getElementById('filter-target-group');
-                const reviewerFilter = document.getElementById('filter-reviewer');
-
-                // Unique Groups
-                const uniqueGroups = [...new Set(data.responses.map(r => r.targetGroup))].filter(Boolean).sort();
-                groupFilter.innerHTML = '<option value="ALL">All Groups</option>';
-                uniqueGroups.forEach(g => {
-                    groupFilter.innerHTML += `<option value="${g}">${g}</option>`;
-                });
-
-                // Unique Reviewers
-                this.populateReviewerFilter();
-
-                // Initial Render
-                this.renderResponseFeed();
-                this.renderParticipationMatrix();
-
-                // Render Questions in Design Tab
-                if (data.questions) {
-                    this.renderQuestionsEditor(data.questions);
-                }
-
-                // Render Groups in Groups Tab
-                if (data.groups) {
-                    this.renderGroupsEditor(data.groups);
-                }
-
-                // Render Students in Students Tab
-                if (data.students) {
-                    this.renderStudentsEditor(data.students);
-                }
-
-                ui.hideLoading();
-            } catch (e) {
-                console.error(e);
-                ui.showToast("Error rendering dashboard: " + e.message, 'error');
-                ui.hideLoading();
-            }
-        },
-
-        switchTab: function (tabName) {
-            document.querySelectorAll('.teacher-tab-btn').forEach(btn => {
-                if (btn.dataset.tab === tabName) {
-                    btn.classList.add('border-indigo-500', 'text-indigo-600');
-                    btn.classList.remove('border-transparent', 'text-gray-500');
-                } else {
-                    btn.classList.remove('border-indigo-500', 'text-indigo-600');
-                    btn.classList.add('border-transparent', 'text-gray-500');
-                }
-            });
-
-            document.getElementById('teacher-tab-monitor').classList.add('hidden');
-            document.getElementById('teacher-tab-design').classList.add('hidden');
-            document.getElementById('teacher-tab-groups').classList.add('hidden');
-            document.getElementById('teacher-tab-students').classList.add('hidden');
-            document.getElementById('teacher-tab-participation').classList.add('hidden');
-            document.getElementById('teacher-tab-' + tabName).classList.remove('hidden');
-        },
-
-        saveConfig: function () {
-            const newConfig = {
-                surveyActive: document.getElementById('toggle-survey-active').checked,
-                showFeedback: document.getElementById('toggle-show-feedback').checked,
-                allowSelfEval: document.getElementById('toggle-allow-self-eval').checked,
-                highlightTeacherFeedback: document.getElementById('toggle-highlight-teacher').checked
-            };
-
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(() => {
-                    ui.hideLoading();
-                    ui.showToast('Settings saved!', 'success');
-                })
-                .withFailureHandler(app.onError)
-                .updateConfig(newConfig);
-        },
-
-        renderQuestionsEditor: function (questions) {
-            const container = document.getElementById('questions-container');
-            container.innerHTML = '';
-
-            questions.forEach((q, index) => {
-                const div = document.createElement('div');
-                div.className = "bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex gap-4 items-start question-card transition-all duration-300";
-                div.innerHTML = `
-        <div class="flex flex-col gap-2 pt-2">
-            <button onclick="teacher.moveQuestion(this, -1)" class="text-gray-400 hover:text-indigo-600" title="Move Up">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>
-            </button>
-            <button onclick="teacher.moveQuestion(this, 1)" class="text-gray-400 hover:text-indigo-600" title="Move Down">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
-            </button>
-        </div>
-        <div class="flex-grow space-y-3">
-          <input type="text" value="${q.text}" class="q-text w-full border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 px-4 py-2" placeholder="Question Text">
-          <div class="flex gap-4">
-            <select class="q-type border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm px-4 py-2">
-              <option value="SCALE_1_10" ${q.type === 'SCALE_1_10' ? 'selected' : ''}>Scale 1-10</option>
-              <option value="TEXT" ${q.type === 'TEXT' ? 'selected' : ''}>Free Text</option>
-            </select>
-            <label class="flex items-center space-x-2">
-              <input type="checkbox" class="q-required rounded text-indigo-600 focus:ring-indigo-500" ${q.required ? 'checked' : ''}>
-              <span class="text-sm text-gray-600">Required</span>
-            </label>
-          </div>
-        </div>
-        <button onclick="this.closest('.question-card').remove()" class="text-red-400 hover:text-red-600 p-2" title="Delete">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-        </button>
-      `;
-                container.appendChild(div);
-            });
-        },
-
-        moveQuestion: function (btn, direction) {
-            const card = btn.closest('.question-card');
-            const container = card.parentElement;
-
-            if (direction === -1) { // Up
-                const prev = card.previousElementSibling;
-                if (prev) {
-                    container.insertBefore(card, prev);
-                }
-            } else { // Down
-                const next = card.nextElementSibling;
-                if (next) {
-                    container.insertBefore(next, card);
-                }
-            }
-        },
-
-        addQuestion: function () {
-            const container = document.getElementById('questions-container');
-            const div = document.createElement('div');
-            div.className = "bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex gap-4 items-start animate-fade-in question-card transition-all duration-300";
-            div.innerHTML = `
-      <div class="flex flex-col gap-2 pt-2">
-            <button onclick="teacher.moveQuestion(this, -1)" class="text-gray-400 hover:text-indigo-600" title="Move Up">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"></path></svg>
-            </button>
-            <button onclick="teacher.moveQuestion(this, 1)" class="text-gray-400 hover:text-indigo-600" title="Move Down">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
-            </button>
-      </div>
-      <div class="flex-grow space-y-3">
-        <input type="text" class="q-text w-full border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 px-4 py-2" placeholder="New Question">
-        <div class="flex gap-4">
-          <select class="q-type border-gray-300 rounded-lg shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm px-4 py-2">
-            <option value="SCALE_1_10">Scale 1-10</option>
-            <option value="TEXT">Free Text</option>
-          </select>
-          <label class="flex items-center space-x-2">
-            <input type="checkbox" class="q-required rounded text-indigo-600 focus:ring-indigo-500" checked>
-            <span class="text-sm text-gray-600">Required</span>
-          </label>
-        </div>
-      </div>
-      <button onclick="this.closest('.question-card').remove()" class="text-red-400 hover:text-red-600 p-2" title="Delete">
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-      </button>
-    `;
-            container.appendChild(div);
-        },
-
-        saveQuestions: function () {
-            const container = document.getElementById('questions-container');
-            const questions = [];
-            let idCounter = 1;
-
-            Array.from(container.children).forEach(div => {
-                questions.push({
-                    id: "Q" + idCounter++,
-                    text: div.querySelector('.q-text').value,
-                    type: div.querySelector('.q-type').value,
-                    required: div.querySelector('.q-required').checked
-                });
-            });
-
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(() => {
-                    ui.hideLoading();
-                    ui.showToast('Questions saved!', 'success');
-                })
-                .withFailureHandler(app.onError)
-                .saveQuestions(questions);
-        },
-
-        renderGroupsEditor: function (groups) {
-            const container = document.getElementById('groups-container');
-            container.innerHTML = '';
-
-            groups.forEach(g => {
-                this.addGroup(g);
-            });
-        },
-
-        updateImagePreview: function (input) {
-            const card = input.closest('.group-card');
-            const img = card.querySelector('.preview-img');
-            const placeholder = card.querySelector('.no-image-placeholder');
-
-            if (input.value) {
-                img.src = input.value;
-                img.classList.remove('hidden');
-                placeholder.classList.add('hidden');
+      parseCsvLine: function (line, delimiter) {
+        const out = [];
+        let current = '';
+        let inQuotes = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+              current += '"';
+              i++;
             } else {
-                img.src = '';
-                img.classList.add('hidden');
-                placeholder.classList.remove('hidden');
+              inQuotes = !inQuotes;
             }
-        },
+          } else if (ch === delimiter && !inQuotes) {
+            out.push(current.trim());
+            current = '';
+          } else {
+            current += ch;
+          }
+        }
+        out.push(current.trim());
+        return out;
+      },
 
-        addGroup: function (data = { code: '', name: '', gameTitle: '', image: '' }) {
-            const container = document.getElementById('groups-container');
-            const div = document.createElement('div');
-            div.className = "bg-white p-4 rounded-xl border border-gray-200 shadow-sm space-y-3 relative group-card";
-            div.innerHTML = `
-      <div class="absolute top-2 right-2 flex gap-2">
-        <button onclick="teacher.openFeedbackModal('${data.code}')" class="text-green-500 hover:text-green-700 bg-white rounded-full p-1 shadow-sm" title="Give Feedback">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
-        </button>
-        <button onclick="teacher.viewGroupReport('${data.code}')" class="text-indigo-400 hover:text-indigo-600 bg-white rounded-full p-1 shadow-sm" title="View Report">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
-        </button>
-        <button onclick="this.closest('.group-card').remove()" class="text-red-400 hover:text-red-600 bg-white rounded-full p-1 shadow-sm" title="Remove Group">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-        </button>
-      </div>
-      <div>
-        <label class="block text-xs text-gray-500 uppercase">Code</label>
-        <input type="text" value="${data.code || ''}" class="g-code w-full border-gray-300 rounded-lg text-sm px-4 py-2" placeholder="G01">
-      </div>
-      <div>
-        <label class="block text-xs text-gray-500 uppercase">Group Name</label>
-        <input type="text" value="${data.name || ''}" class="g-name w-full border-gray-300 rounded-lg text-sm px-4 py-2" placeholder="Team Alpha">
-      </div>
-      <div>
-        <label class="block text-xs text-gray-500 uppercase">Game Title</label>
-        <input type="text" value="${data.gameTitle || ''}" class="g-gametitle w-full border-gray-300 rounded-lg text-sm px-4 py-2" placeholder="The Legend of Castellón">
-      </div>
-      <div>
-        <label class="block text-xs text-gray-500 uppercase">Image URL (4:3)</label>
-        <input type="text" value="${data.image || ''}" class="g-image w-full border-gray-300 rounded-lg text-sm px-4 py-2" placeholder="https://..." 
-          onblur="teacher.updateImagePreview(this)">
-      </div>
-      <div class="h-32 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center relative">
-        <img src="${data.image || ''}" class="preview-img w-full h-full object-cover absolute inset-0 ${data.image ? '' : 'hidden'}" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
-        <span class="no-image-placeholder text-gray-400 text-xs ${data.image ? 'hidden' : ''}">No Image</span>
-      </div>
-    `;
-            container.appendChild(div);
-        },
+      parseCsvText: function (text) {
+        const rawLines = String(text || '')
+          .replace(/\r\n/g, '\n')
+          .replace(/\r/g, '\n')
+          .split('\n')
+          .map(function (l) { return l.trim(); })
+          .filter(Boolean);
 
-        saveGroups: function () {
-            const container = document.getElementById('groups-container');
-            const groups = [];
+        if (rawLines.length === 0) return [];
+        const first = rawLines[0];
+        const delimiter = (first.split(';').length > first.split(',').length) ? ';' : ',';
 
-            container.querySelectorAll('.group-card').forEach(div => {
-                groups.push({
-                    code: div.querySelector('.g-code').value,
-                    name: div.querySelector('.g-name').value,
-                    gameTitle: div.querySelector('.g-gametitle').value,
-                    image: div.querySelector('.g-image').value
-                });
-            });
+        const records = [];
+        rawLines.forEach(function (line, idx) {
+          const parts = PeerReviewUtils.parseCsvLine(line, delimiter);
+          if (parts.length < 3) return;
+          const name = parts[0];
+          const email = parts[1].toLowerCase();
+          const group = parts[2];
+          if (idx === 0 && (email === 'email' || email === 'correo') && (name.toLowerCase() === 'name' || name.toLowerCase() === 'nombre')) {
+            return;
+          }
+          records.push({ name: name, email: email, group: group });
+        });
+        return records;
+      },
 
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(() => {
-                    ui.hideLoading();
-                    ui.showToast('Groups saved!', 'success');
-                    // Refresh to update dropdowns if needed
-                    this.loadDashboard();
-                })
-                .withFailureHandler(app.onError)
-                .saveGroups(groups);
-        },
+      wrapLabel: function (text, maxChars) {
+        const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) return ['Criterio'];
+        const lines = [];
+        let current = '';
+        words.forEach(function (word) {
+          if (!current) {
+            current = word;
+          } else if ((current + ' ' + word).length <= maxChars) {
+            current += ' ' + word;
+          } else {
+            lines.push(current);
+            current = word;
+          }
+        });
+        if (current) lines.push(current);
+        if (lines.length > 2) {
+          return [lines[0], lines.slice(1).join(' ').slice(0, maxChars - 1) + '…'];
+        }
+        return lines;
+      },
 
-        renderStudentsEditor: function (students) {
-            const tbody = document.getElementById('students-table-body');
-            tbody.innerHTML = '';
-            students.forEach(s => this.addStudentRow(s));
-        },
+      computeScaleStats: function (scaleQuestions, feedback) {
+        return (scaleQuestions || []).map(function (q) {
+          const items = (feedback || []).filter(function (f) {
+            return String(f.questionId) === String(q.id);
+          });
+          const nums = items
+            .map(function (f) { return Number(f.value); })
+            .filter(function (n) { return Number.isFinite(n) && n >= 0 && n <= 10; });
 
-        addStudentRow: function (data = { name: '', email: '', group: '' }) {
-            const tbody = document.getElementById('students-table-body');
-            const tr = document.createElement('tr');
-            tr.className = "student-row";
+          const avg = nums.length > 0
+            ? Number((nums.reduce(function (a, b) { return a + b; }, 0) / nums.length).toFixed(1))
+            : 0;
 
-            // Generate Group Options
-            let groupOptions = '<option value="">Select Group</option>';
-            if (app.state.groups) {
-                app.state.groups.forEach(g => {
-                    const selected = g.code === data.group ? 'selected' : '';
-                    groupOptions += `<option value="${g.code}" ${selected}>${g.code} - ${g.name}</option>`;
-                });
+          return {
+            id: String(q.id),
+            text: String(q.text || q.id),
+            avg: avg,
+            count: nums.length
+          };
+        });
+      },
+
+      renderRadarSvgMarkup: function (scaleQuestions, feedback) {
+        const stats = PeerReviewUtils.computeScaleStats(scaleQuestions, feedback);
+        if (stats.length === 0) {
+          return '<p style="color:#475569;font-size:14px;text-align:center;margin:16px 0;">No hay preguntas de escala numérica configuradas.</p>';
+        }
+
+        const totalReviews = stats.reduce(function (acc, s) { return Math.max(acc, s.count); }, 0);
+        if (totalReviews === 0) {
+          return '<p style="color:#475569;font-size:14px;text-align:center;margin:16px 0;">Todavía no hay valoraciones numéricas registradas para este grupo.</p>';
+        }
+
+        const size = 420;
+        const cx = 210;
+        const cy = 205;
+        const maxR = 112;
+        const n = stats.length;
+        const levels = [2, 4, 6, 8, 10];
+
+        if (n < 3) {
+          // Para 1-2 ejes, gráfico de barras SVG limpio y legible
+          const barH = 26;
+          const svgH = 36 + n * 54;
+          let bars = '';
+          stats.forEach(function (s, idx) {
+            const y = 18 + idx * 54;
+            const w = Math.max(0, Math.min(260, (s.avg / 10) * 260));
+            bars += '<text x="16" y="' + (y + 12) + '" font-size="13" font-weight="700" fill="#0f172a">' + PeerReviewUtils.escapeHtml(s.text) + '</text>' +
+              '<rect x="16" y="' + (y + 20) + '" width="260" height="' + barH + '" rx="8" fill="#e2e8f0"></rect>' +
+              '<rect x="16" y="' + (y + 20) + '" width="' + w.toFixed(1) + '" height="' + barH + '" rx="8" fill="var(--brand, #4f46e5)"></rect>' +
+              '<text x="288" y="' + (y + 38) + '" font-size="14" font-weight="800" fill="#0f172a">' + s.avg.toFixed(1) + ' / 10</text>';
+          });
+          return '<svg class="radar-svg" viewBox="0 0 380 ' + svgH + '" role="img" aria-label="Resumen gráfico de puntuaciones">' + bars + '</svg>';
+        }
+
+        const angleFor = function (i) {
+          return -Math.PI / 2 + (2 * Math.PI * i) / n;
+        };
+
+        let gridMarkup = '';
+        levels.forEach(function (lv) {
+          const r = (lv / 10) * maxR;
+          const pts = [];
+          for (let i = 0; i < n; i++) {
+            const a = angleFor(i);
+            pts.push((cx + r * Math.cos(a)).toFixed(1) + ',' + (cy + r * Math.sin(a)).toFixed(1));
+          }
+          gridMarkup += '<polygon points="' + pts.join(' ') + '" fill="none" stroke="#cbd5e1" stroke-width="1"></polygon>';
+          gridMarkup += '<text x="' + (cx + 4) + '" y="' + (cy - r + 11).toFixed(1) + '" font-size="10" fill="#64748b">' + lv + '</text>';
+        });
+
+        let axesMarkup = '';
+        const dataPts = [];
+        let dotsMarkup = '';
+        let labelsMarkup = '';
+
+        stats.forEach(function (s, i) {
+          const a = angleFor(i);
+          const cos = Math.cos(a);
+          const sin = Math.sin(a);
+          const xEnd = cx + maxR * cos;
+          const yEnd = cy + maxR * sin;
+          axesMarkup += '<line x1="' + cx + '" y1="' + cy + '" x2="' + xEnd.toFixed(1) + '" y2="' + yEnd.toFixed(1) + '" stroke="#cbd5e1" stroke-width="1"></line>';
+
+          const vr = (s.avg / 10) * maxR;
+          const vx = cx + vr * cos;
+          const vy = cy + vr * sin;
+          dataPts.push(vx.toFixed(1) + ',' + vy.toFixed(1));
+
+          dotsMarkup += '<circle cx="' + vx.toFixed(1) + '" cy="' + vy.toFixed(1) + '" r="4.5" fill="var(--brand, #4f46e5)" stroke="#ffffff" stroke-width="2">' +
+            '<title>' + PeerReviewUtils.escapeHtml(s.text + ': ' + s.avg.toFixed(1) + '/10 (' + s.count + ' val.)') + '</title>' +
+            '</circle>';
+
+          const lr = maxR + 24;
+          const lx = cx + lr * cos;
+          const ly = cy + lr * sin;
+          let anchor = 'middle';
+          if (cos > 0.25) anchor = 'start';
+          else if (cos < -0.25) anchor = 'end';
+
+          const lines = PeerReviewUtils.wrapLabel(s.text, 16);
+          const startY = ly - (lines.length - 1) * 6;
+          labelsMarkup += '<text x="' + lx.toFixed(1) + '" y="' + startY.toFixed(1) + '" text-anchor="' + anchor + '" font-size="11.5" font-weight="700" fill="#334155">';
+          lines.forEach(function (ln, li) {
+            labelsMarkup += '<tspan x="' + lx.toFixed(1) + '" dy="' + (li === 0 ? '0' : '14') + '">' + PeerReviewUtils.escapeHtml(ln) + '</tspan>';
+          });
+          labelsMarkup += '</text>';
+        });
+
+        const polyMarkup = '<polygon points="' + dataPts.join(' ') + '" fill="rgba(79, 70, 229, 0.22)" stroke="var(--brand, #4f46e5)" stroke-width="2.5"></polygon>';
+
+        return '<svg class="radar-svg" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="Gráfico radar de valoraciones medias sobre 10">' +
+          gridMarkup + axesMarkup + polyMarkup + dotsMarkup + labelsMarkup +
+          '</svg>';
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.PeerReviewUtils = PeerReviewUtils;
+    }
+    if (typeof document === 'undefined') {
+      return;
+    }
+
+    const esc = PeerReviewUtils.escapeHtml;
+
+    const app = {
+      state: {
+        userEmail: '',
+        isTeacher: false,
+        isImpersonating: false,
+        config: {},
+        studentData: null,
+        questions: [],
+        groups: [],
+        students: [],
+        teachers: [],
+        responses: [],
+        targetGroups: [],
+        myResponses: [],
+        pagination: {
+          currentPage: 1,
+          rowsPerPage: 10,
+          sortOrder: 'desc',
+          filterGroup: 'ALL',
+          filterReviewer: 'ALL',
+          showNames: true,
+          showTeachers: false
+        }
+      },
+
+      init: function () {
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (data) { app.onInitSuccess(data); })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiGetInitialState();
+      },
+
+      applyBranding: function (config) {
+        const cfg = config || {};
+        const color = PeerReviewUtils.validateHexColor(cfg.primaryColor, '#4f46e5');
+        document.documentElement.style.setProperty('--brand', color);
+
+        const title = cfg.appTitle || 'Peer Review · Playtesting';
+        const subtitle = cfg.appSubtitle || 'Evaluación entre pares de proyectos';
+        document.getElementById('brand-title').textContent = title;
+        document.getElementById('brand-subtitle').textContent = subtitle;
+        document.title = title;
+      },
+
+      onInitSuccess: function (data) {
+        if (!data) {
+          ui.hideLoading();
+          ui.showToast('Respuesta vacía del servidor.', 'error');
+          return;
+        }
+
+        app.state.userEmail = data.userEmail || '';
+        app.state.isTeacher = Boolean(data.isTeacher);
+        app.state.isImpersonating = Boolean(data.isImpersonating);
+        app.state.config = data.config || {};
+        app.state.studentData = data.studentData || null;
+
+        app.applyBranding(app.state.config);
+
+        const emailEl = document.getElementById('user-email');
+        emailEl.textContent = data.userEmail || 'Sin sesión';
+        emailEl.title = data.userEmail || '';
+
+        const banner = document.getElementById('impersonation-banner');
+        if (data.isImpersonating) {
+          document.getElementById('impersonated-user-label').textContent = data.userEmail || '';
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+
+        if (data.status !== 'OK') {
+          ui.hideLoading();
+          app.showGateScreen(data);
+          return;
+        }
+
+        if (data.isTeacher) {
+          teacher.init();
+        } else {
+          student.init();
+        }
+      },
+
+      showGateScreen: function (data) {
+        const iconEl = document.getElementById('gate-icon');
+        const titleEl = document.getElementById('gate-title');
+        const msgEl = document.getElementById('gate-message');
+        const privEl = document.getElementById('gate-privacy-link');
+
+        if (data.status === 'MAINTENANCE') {
+          iconEl.textContent = '🛠️';
+          titleEl.textContent = 'Aplicación en mantenimiento';
+        } else if (data.status === 'NO_SESSION_EMAIL') {
+          iconEl.textContent = '🔑';
+          titleEl.textContent = 'Inicio de sesión requerido';
+        } else {
+          iconEl.textContent = '🔒';
+          titleEl.textContent = 'Acceso no autorizado';
+        }
+
+        msgEl.textContent = data.message || 'No tienes acceso disponible en este momento.';
+
+        if (data.config && PeerReviewUtils.isSafeHttpsUrl(data.config.privacyUrl)) {
+          privEl.href = data.config.privacyUrl;
+          privEl.classList.remove('hidden');
+        } else {
+          privEl.classList.add('hidden');
+        }
+
+        ui.showView('access-denied-view');
+      },
+
+      onError: function (error) {
+        ui.hideLoading();
+        const msg = error && error.message ? error.message : String(error || 'Error inesperado');
+        ui.showToast('Error: ' + msg, 'error');
+      }
+    };
+
+    const ui = {
+      activeModalId: null,
+      previousFocus: null,
+
+      showLoading: function () {
+        document.getElementById('loading-view').classList.remove('hidden');
+      },
+
+      hideLoading: function () {
+        document.getElementById('loading-view').classList.add('hidden');
+      },
+
+      showView: function (viewId) {
+        ['access-denied-view', 'teacher-view', 'student-view', 'survey-form-view', 'feedback-results-view'].forEach(function (id) {
+          document.getElementById(id).classList.add('hidden');
+        });
+        document.getElementById(viewId).classList.remove('hidden');
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      },
+
+      openModal: function (id) {
+        const modal = document.getElementById(id);
+        if (!modal) return;
+        ui.previousFocus = document.activeElement;
+        ui.activeModalId = id;
+        modal.classList.remove('hidden');
+        const focusTarget = modal.querySelector('button, [href], input, select, textarea');
+        if (focusTarget) focusTarget.focus();
+      },
+
+      closeModal: function (id) {
+        const targetId = id || ui.activeModalId;
+        if (!targetId) return;
+        const modal = document.getElementById(targetId);
+        if (modal) modal.classList.add('hidden');
+        if (ui.activeModalId === targetId) ui.activeModalId = null;
+        if (ui.previousFocus && typeof ui.previousFocus.focus === 'function') {
+          ui.previousFocus.focus();
+        }
+        ui.previousFocus = null;
+      },
+
+      showToast: function (message, type) {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const kind = type || 'info';
+        toast.className = 'toast' + (kind === 'success' ? ' is-success' : (kind === 'error' ? ' is-error' : ''));
+        toast.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+
+        const span = document.createElement('span');
+        span.textContent = String(message || '');
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'toast-close';
+        btn.setAttribute('aria-label', 'Cerrar notificación');
+        btn.textContent = '✕';
+        btn.addEventListener('click', function () { toast.remove(); });
+
+        toast.appendChild(span);
+        toast.appendChild(btn);
+        container.appendChild(toast);
+
+        setTimeout(function () {
+          if (toast.parentNode) toast.remove();
+        }, 5000);
+      }
+    };
+
+    function buildSurveyFields(formEl, questions, existingResponses, submitLabel) {
+      formEl.innerHTML = '';
+
+      if (!questions || questions.length === 0) {
+        const empty = document.createElement('p');
+        empty.style.color = 'var(--text-muted)';
+        empty.textContent = 'No hay preguntas configuradas en el cuestionario.';
+        formEl.appendChild(empty);
+        return;
+      }
+
+      questions.forEach(function (q, idx) {
+        const existing = (existingResponses || []).find(function (r) {
+          return String(r.questionId) === String(q.id);
+        });
+        const existingVal = existing && existing.value !== undefined && existing.value !== null ? String(existing.value) : '';
+
+        const block = document.createElement('div');
+        block.className = 'question-block';
+
+        const errId = 'err-' + formEl.id + '-' + idx;
+        const reqBadge = q.required ? '<span class="required-star" aria-hidden="true">*</span>' : '';
+
+        if (q.type === 'SCALE_1_10') {
+          const fieldset = document.createElement('fieldset');
+          fieldset.className = 'score-fieldset';
+          fieldset.dataset.qid = q.id;
+          fieldset.dataset.qtype = 'SCALE_1_10';
+          fieldset.dataset.required = q.required ? 'true' : 'false';
+          fieldset.dataset.errid = errId;
+
+          const legend = document.createElement('legend');
+          legend.className = 'score-legend';
+          legend.innerHTML = esc(q.text) + reqBadge;
+          fieldset.appendChild(legend);
+
+          const grid = document.createElement('div');
+          grid.className = 'score-grid';
+          grid.setAttribute('role', 'radiogroup');
+          grid.setAttribute('aria-label', q.text);
+
+          for (let n = 1; n <= 10; n++) {
+            const inputId = formEl.id + '-' + q.id + '-' + n;
+            const opt = document.createElement('div');
+            opt.className = 'score-option';
+
+            const input = document.createElement('input');
+            input.type = 'radio';
+            input.className = 'score-input';
+            input.name = 'q_' + q.id;
+            input.id = inputId;
+            input.value = String(n);
+            if (existingVal === String(n)) {
+              input.checked = true;
             }
-
-            tr.innerHTML = `
-      <td class="px-6 py-4"><input type="text" value="${data.name}" class="s-name w-full border-gray-300 rounded text-sm px-4 py-2" placeholder="Name"></td>
-      <td class="px-6 py-4"><input type="text" value="${data.email}" class="s-email w-full border-gray-300 rounded text-sm px-4 py-2" placeholder="Email"></td>
-      <td class="px-6 py-4">
-        <select class="s-group w-full border-gray-300 rounded text-sm px-4 py-2">
-          ${groupOptions}
-        </select>
-      </td>
-      <td class="px-6 py-4 text-right">
-        <button onclick="this.closest('tr').remove()" class="text-red-500 hover:text-red-700">Remove</button>
-      </td>
-    `;
-            tbody.appendChild(tr);
-        },
-
-        importCSV: function () {
-            const text = document.getElementById('csv-input').value;
-            const lines = text.split('\n'); // Changed from \\n to \n
-            lines.forEach(line => {
-                const parts = line.split(',');
-                if (parts.length >= 3) {
-                    this.addStudentRow({
-                        name: parts[0].trim(),
-                        email: parts[1].trim(),
-                        group: parts[2].trim()
-                    });
-                }
-            });
-            document.getElementById('csv-input').value = '';
-            ui.showToast(`Processed ${lines.length} lines`, 'info');
-        },
-
-        saveStudents: function () {
-            const tbody = document.getElementById('students-table-body');
-            const students = [];
-
-            tbody.querySelectorAll('.student-row').forEach(tr => {
-                students.push({
-                    name: tr.querySelector('.s-name').value,
-                    email: tr.querySelector('.s-email').value,
-                    group: tr.querySelector('.s-group').value
-                });
+            input.addEventListener('change', function () {
+              fieldset.removeAttribute('aria-invalid');
+              fieldset.removeAttribute('aria-describedby');
+              const errNode = document.getElementById(errId);
+              if (errNode) errNode.classList.add('hidden');
             });
 
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(() => {
-                    ui.hideLoading();
-                    ui.showToast('Students saved!', 'success');
-                })
-                .withFailureHandler(app.onError)
-                .saveStudents(students);
-        },
+            const lbl = document.createElement('label');
+            lbl.className = 'score-label';
+            lbl.setAttribute('for', inputId);
+            lbl.textContent = String(n);
 
-        viewGroupReport: function (groupCode) {
-            if (!groupCode) return;
-            ui.showLoading();
-            document.getElementById('report-group-name').textContent = groupCode;
+            opt.appendChild(input);
+            opt.appendChild(lbl);
+            grid.appendChild(opt);
+          }
+          fieldset.appendChild(grid);
 
-            google.script.run
-                .withSuccessHandler(this.renderGroupReport.bind(this))
-                .withFailureHandler(app.onError)
-                .getGroupReportData(groupCode);
-        },
+          const anchors = document.createElement('div');
+          anchors.className = 'score-anchors';
+          anchors.innerHTML = '<span>1 · Muy mejorable</span><span>10 · Excelente</span>';
+          fieldset.appendChild(anchors);
 
-        renderGroupReport: function (data) {
-            const questions = data.questions;
-            const feedback = data.feedback;
+          const errP = document.createElement('p');
+          errP.id = errId;
+          errP.className = 'field-error hidden';
+          errP.textContent = 'Selecciona una puntuación del 1 al 10.';
+          fieldset.appendChild(errP);
 
-            // 1. Prepare Radar Data
-            const scaleQuestions = questions.filter(q => q.type === 'SCALE_1_10');
-            const labels = scaleQuestions.map(q => q.text.length > 20 ? q.text.substring(0, 20) + '...' : q.text);
+          block.appendChild(fieldset);
+        } else {
+          const inputId = formEl.id + '-txt-' + q.id;
+          const label = document.createElement('label');
+          label.className = 'score-legend';
+          label.setAttribute('for', inputId);
+          label.innerHTML = esc(q.text) + reqBadge;
+          block.appendChild(label);
 
-            // Calculate averages
-            const averages = scaleQuestions.map(q => {
-                const qFeedback = feedback.filter(f => f.questionId === q.id);
-                if (qFeedback.length === 0) return 0;
-                const sum = qFeedback.reduce((acc, curr) => acc + parseInt(curr.value), 0);
-                return (sum / qFeedback.length).toFixed(1);
-            });
+          const ta = document.createElement('textarea');
+          ta.className = 'textarea';
+          ta.id = inputId;
+          ta.name = 'q_' + q.id;
+          ta.rows = 3;
+          ta.maxLength = 4000;
+          ta.dataset.qid = q.id;
+          ta.dataset.qtype = 'TEXT';
+          ta.dataset.required = q.required ? 'true' : 'false';
+          ta.dataset.errid = errId;
+          ta.placeholder = 'Escribe tu comentario constructivo…';
+          ta.value = existingVal;
 
-            // Render Chart
-            const ctx = document.getElementById('teacherRadarChart').getContext('2d');
-            if (window.teacherRadarChartInstance) window.teacherRadarChartInstance.destroy();
+          const errP = document.createElement('p');
+          errP.id = errId;
+          errP.className = 'field-error hidden';
+          errP.textContent = 'Este comentario es obligatorio.';
 
-            window.teacherRadarChartInstance = new Chart(ctx, {
-                type: 'radar',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: 'Average Score',
-                        data: averages,
-                        fill: true,
-                        backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                        borderColor: 'rgb(99, 102, 241)',
-                        pointBackgroundColor: 'rgb(99, 102, 241)',
-                        pointBorderColor: '#fff',
-                        pointHoverBackgroundColor: '#fff',
-                        pointHoverBorderColor: 'rgb(99, 102, 241)'
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    elements: { line: { borderWidth: 3 } },
-                    scales: {
-                        r: {
-                            angleLines: { display: true, color: 'rgba(0,0,0,0.1)' },
-                            suggestedMin: 0,
-                            suggestedMax: 10,
-                            ticks: {
-                                stepSize: 2,
-                                font: { size: 12 },
-                                backdropColor: 'transparent'
-                            },
-                            pointLabels: {
-                                font: { size: 14, weight: 'bold' },
-                                color: '#374151'
-                            },
-                            grid: {
-                                color: 'rgba(0,0,0,0.1)'
-                            }
-                        }
-                    }
-                }
-            });
+          ta.addEventListener('input', function () {
+            if (ta.value.trim()) {
+              ta.removeAttribute('aria-invalid');
+              ta.removeAttribute('aria-describedby');
+              errP.classList.add('hidden');
+            }
+          });
 
-            // 2. Render Text Feedback
-            const textContainer = document.getElementById('teacher-text-feedback');
-            textContainer.innerHTML = '';
+          block.appendChild(ta);
+          block.appendChild(errP);
+        }
 
-            const textQuestions = questions.filter(q => q.type === 'TEXT');
-            textQuestions.forEach(q => {
-                const qFeedback = feedback.filter(f => f.questionId === q.id);
-                if (qFeedback.length === 0) return;
+        formEl.appendChild(block);
+      });
 
-                const div = document.createElement('div');
-                div.className = "bg-gray-50 p-4 rounded-xl border border-gray-100";
-                div.innerHTML = `<h5 class="font-bold text-gray-700 mb-3 text-sm uppercase tracking-wide">${q.text}</h5>`;
+      const submitBtn = document.createElement('button');
+      submitBtn.type = 'submit';
+      submitBtn.className = 'btn btn-primary btn-block';
+      submitBtn.style.minHeight = '50px';
+      submitBtn.style.fontSize = '16px';
+      submitBtn.textContent = submitLabel;
+      formEl.appendChild(submitBtn);
+    }
 
-                const ul = document.createElement('ul');
-                ul.className = "space-y-2";
-                qFeedback.forEach(f => {
-                    if (!f.value || !f.value.trim()) return;
-                    const li = document.createElement('li');
+    function collectAndValidateSurvey(formEl) {
+      const answers = [];
+      let firstInvalid = null;
 
-                    const isTeacher = f.isTeacher && app.state.config.highlightTeacherFeedback;
-                    const styleClass = isTeacher
-                        ? "bg-purple-50 border-purple-200 text-purple-800 border-l-4"
-                        : "bg-white border-gray-200 text-gray-600";
+      const fieldsets = formEl.querySelectorAll('fieldset[data-qid]');
+      fieldsets.forEach(function (fs) {
+        const qId = fs.dataset.qid;
+        const required = fs.dataset.required === 'true';
+        const errEl = document.getElementById(fs.dataset.errid);
+        const checked = fs.querySelector('input[type="radio"]:checked');
+        if (checked) {
+          fs.removeAttribute('aria-invalid');
+          fs.removeAttribute('aria-describedby');
+          if (errEl) errEl.classList.add('hidden');
+          answers.push({ questionId: qId, value: checked.value });
+        } else if (required) {
+          fs.setAttribute('aria-invalid', 'true');
+          fs.setAttribute('aria-describedby', fs.dataset.errid);
+          if (errEl) errEl.classList.remove('hidden');
+          if (!firstInvalid) firstInvalid = fs.querySelector('input[type="radio"]');
+        } else {
+          answers.push({ questionId: qId, value: '' });
+        }
+      });
 
-                    li.className = `p-3 rounded-lg border text-sm italic shadow-sm ${styleClass}`;
-                    li.innerHTML = `${isTeacher ? '<span class="text-xs font-bold not-italic block mb-1 text-purple-600">Teacher Feedback:</span>' : ''}"${f.value}"`;
-                    ul.appendChild(li);
-                });
+      const textareas = formEl.querySelectorAll('textarea[data-qid]');
+      textareas.forEach(function (ta) {
+        const qId = ta.dataset.qid;
+        const required = ta.dataset.required === 'true';
+        const errEl = document.getElementById(ta.dataset.errid);
+        const trimmed = ta.value.trim();
+        if (required && !trimmed) {
+          ta.setAttribute('aria-invalid', 'true');
+          ta.setAttribute('aria-describedby', ta.dataset.errid);
+          if (errEl) errEl.classList.remove('hidden');
+          if (!firstInvalid) firstInvalid = ta;
+        } else {
+          ta.removeAttribute('aria-invalid');
+          ta.removeAttribute('aria-describedby');
+          if (errEl) errEl.classList.add('hidden');
+          answers.push({ questionId: qId, value: trimmed });
+        }
+      });
 
-                div.appendChild(ul);
-                textContainer.appendChild(div);
-            });
+      if (firstInvalid) {
+        ui.showToast('Revisa los campos obligatorios señalados.', 'error');
+        firstInvalid.focus();
+        return null;
+      }
 
+      return answers;
+    }
+
+    function renderFeedbackPanel(radarContainerId, summaryContainerId, textContainerId, data) {
+      const questions = (data && data.questions) || [];
+      const feedback = (data && data.feedback) || [];
+      const showTeacherHighlight = Boolean(
+        (data && Object.prototype.hasOwnProperty.call(data, 'highlightTeacherFeedback'))
+          ? data.highlightTeacherFeedback
+          : app.state.config.highlightTeacherFeedback
+      );
+
+      const scaleQuestions = questions.filter(function (q) { return q.type === 'SCALE_1_10'; });
+      document.getElementById(radarContainerId).innerHTML = PeerReviewUtils.renderRadarSvgMarkup(scaleQuestions, feedback);
+
+      const summaryEl = document.getElementById(summaryContainerId);
+      summaryEl.innerHTML = '';
+      const stats = PeerReviewUtils.computeScaleStats(scaleQuestions, feedback);
+      stats.forEach(function (s) {
+        const pct = Math.max(0, Math.min(100, s.avg * 10));
+        const card = document.createElement('div');
+        card.className = 'score-summary-item';
+        card.innerHTML =
+          '<div class="row-between" style="gap:8px;">' +
+            '<strong style="font-size:14px;">' + esc(s.text) + '</strong>' +
+            '<span style="font-size:15px;font-weight:800;color:var(--brand);white-space:nowrap;">' +
+              (s.count > 0 ? (s.avg.toFixed(1) + ' / 10') : 'Sin datos') +
+            '</span>' +
+          '</div>' +
+          '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + pct + '%;"></div></div>' +
+          '<p style="margin:6px 0 0;font-size:12px;color:var(--text-muted);">' + s.count + (s.count === 1 ? ' valoración' : ' valoraciones') + '</p>';
+        summaryEl.appendChild(card);
+      });
+
+      const textEl = document.getElementById(textContainerId);
+      textEl.innerHTML = '';
+      const textQuestions = questions.filter(function (q) { return q.type === 'TEXT'; });
+      let renderedBoxes = 0;
+
+      textQuestions.forEach(function (q) {
+        const qFeedback = feedback.filter(function (f) {
+          return String(f.questionId) === String(q.id) && String(f.value === null || f.value === undefined ? '' : f.value).trim().length > 0;
+        });
+        if (qFeedback.length === 0) return;
+
+        renderedBoxes++;
+        const box = document.createElement('div');
+        box.className = 'feedback-group-box';
+
+        const h = document.createElement('h4');
+        h.style.margin = '0';
+        h.style.fontSize = '15px';
+        h.style.fontWeight = '700';
+        h.textContent = q.text;
+        box.appendChild(h);
+
+        const ul = document.createElement('ul');
+        ul.className = 'feedback-list';
+
+        qFeedback.forEach(function (f) {
+          const li = document.createElement('li');
+          const isTeacher = Boolean(f.isTeacher) && showTeacherHighlight;
+          li.className = 'feedback-item' + (isTeacher ? ' is-teacher' : '');
+
+          if (isTeacher) {
+            const badge = document.createElement('span');
+            badge.className = 'pill pill-teacher';
+            badge.style.marginBottom = '6px';
+            badge.textContent = 'Feedback del profesorado';
+            li.appendChild(badge);
+            li.appendChild(document.createElement('br'));
+          }
+
+          const body = document.createElement('span');
+          body.textContent = String(f.value).trim();
+          li.appendChild(body);
+          ul.appendChild(li);
+        });
+
+        box.appendChild(ul);
+        textEl.appendChild(box);
+      });
+
+      if (renderedBoxes === 0) {
+        const empty = document.createElement('p');
+        empty.style.margin = '0';
+        empty.style.color = 'var(--text-muted)';
+        empty.style.fontSize = '14px';
+        empty.textContent = 'Aún no hay comentarios escritos para mostrar.';
+        textEl.appendChild(empty);
+      }
+    }
+
+    /**
+     * Lógica del Panel Docente
+     */
+    const teacher = {
+      currentFeedbackGroup: '',
+
+      init: function () {
+        ui.showView('teacher-view');
+        this.loadDashboard();
+      },
+
+      loadDashboard: function () {
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (data) { teacher.renderDashboard(data); })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiGetTeacherDashboard();
+      },
+
+      renderDashboard: function (data) {
+        try {
+          if (!data) throw new Error('El servidor no devolvió datos del panel.');
+
+          app.state.questions = data.questions || [];
+          app.state.responses = data.responses || [];
+          app.state.teachers = data.teachers || [];
+          app.state.students = data.students || [];
+          app.state.groups = data.groups || [];
+          app.state.config = data.config || app.state.config;
+
+          this.updateStats();
+
+          const cfg = app.state.config;
+          document.getElementById('toggle-survey-active').checked = Boolean(cfg.surveyActive);
+          document.getElementById('toggle-show-feedback').checked = Boolean(cfg.showFeedback);
+          document.getElementById('toggle-allow-self-eval').checked = Boolean(cfg.allowSelfEval);
+          document.getElementById('toggle-highlight-teacher').checked = Boolean(cfg.highlightTeacherFeedback);
+
+          this.populateGroupFilter();
+          this.populateReviewerFilter();
+
+          this.renderResponseFeed();
+          this.renderParticipationMatrix();
+          this.renderQuestionsEditor(app.state.questions);
+          this.renderGroupsEditor(app.state.groups);
+          this.renderStudentsEditor(app.state.students);
+
+          ui.hideLoading();
+        } catch (e) {
+          ui.hideLoading();
+          ui.showToast('Error al renderizar el panel: ' + e.message, 'error');
+        }
+      },
+
+      updateStats: function () {
+        document.getElementById('stat-students').textContent = String(app.state.students.length);
+        document.getElementById('stat-groups').textContent = String(app.state.groups.length);
+        const uniqueReviews = new Set();
+        app.state.responses.forEach(function (r) {
+          if (r.reviewerEmail && r.targetGroup) {
+            uniqueReviews.add(r.reviewerEmail + '|' + r.targetGroup);
+          }
+        });
+        document.getElementById('stat-responses').textContent = String(uniqueReviews.size);
+        document.getElementById('stat-responses-sub').textContent = app.state.responses.length + ' respuestas individuales';
+      },
+
+      switchTab: function (tabName) {
+        document.querySelectorAll('.teacher-tab-btn').forEach(function (btn) {
+          const active = btn.dataset.tab === tabName;
+          btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        ['monitor', 'participation', 'design', 'groups', 'students'].forEach(function (name) {
+          document.getElementById('teacher-tab-' + name).classList.toggle('hidden', name !== tabName);
+        });
+      },
+
+      saveConfig: function () {
+        const newConfig = {
+          surveyActive: document.getElementById('toggle-survey-active').checked,
+          showFeedback: document.getElementById('toggle-show-feedback').checked,
+          allowSelfEval: document.getElementById('toggle-allow-self-eval').checked,
+          highlightTeacherFeedback: document.getElementById('toggle-highlight-teacher').checked
+        };
+
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.config) {
+              app.state.config = res.config;
+            } else {
+              Object.assign(app.state.config, newConfig);
+            }
+            teacher.renderParticipationMatrix();
+            ui.hideLoading();
+            ui.showToast('Ajustes guardados.', 'success');
+          })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiUpdateConfig(newConfig);
+      },
+
+      nextQuestionId: function () {
+        let maxN = 0;
+        const scan = function (idStr) {
+          const m = /^Q(\d+)$/i.exec(String(idStr || '').trim());
+          if (m) {
+            const num = parseInt(m[1], 10);
+            if (num > maxN) maxN = num;
+          }
+        };
+        app.state.questions.forEach(function (q) { scan(q.id); });
+        document.querySelectorAll('#questions-container .question-card').forEach(function (card) {
+          scan(card.dataset.qid);
+        });
+        return 'Q' + (maxN + 1);
+      },
+
+      createQuestionCard: function (q) {
+        const div = document.createElement('div');
+        div.className = 'question-card';
+        div.dataset.qid = q.id;
+        div.innerHTML =
+          '<div class="question-card-row">' +
+            '<div class="question-move-col">' +
+              '<button type="button" class="icon-btn" data-q-action="up" title="Subir pregunta" aria-label="Subir pregunta">▲</button>' +
+              '<button type="button" class="icon-btn" data-q-action="down" title="Bajar pregunta" aria-label="Bajar pregunta">▼</button>' +
+            '</div>' +
+            '<div class="stack-sm" style="flex:1 1 auto;">' +
+              '<div class="row-between" style="gap:8px;">' +
+                '<span class="pill pill-muted">ID: ' + esc(q.id) + '</span>' +
+              '</div>' +
+              '<input type="text" class="input q-text" maxlength="500" placeholder="Enunciado de la pregunta" value="' + esc(q.text || '') + '">' +
+              '<div class="row-wrap">' +
+                '<select class="select q-type" style="width:auto;" aria-label="Tipo de pregunta">' +
+                  '<option value="SCALE_1_10"' + (q.type === 'SCALE_1_10' ? ' selected' : '') + '>Escala 1–10</option>' +
+                  '<option value="TEXT"' + (q.type === 'TEXT' ? ' selected' : '') + '>Texto libre</option>' +
+                '</select>' +
+                '<label class="toggle-label">' +
+                  '<input type="checkbox" class="q-required"' + (q.required ? ' checked' : '') + '>' +
+                  '<span>Obligatoria</span>' +
+                '</label>' +
+              '</div>' +
+            '</div>' +
+            '<button type="button" class="btn btn-sm btn-danger-ghost" data-q-action="delete" title="Eliminar pregunta" aria-label="Eliminar pregunta">✕</button>' +
+          '</div>';
+        return div;
+      },
+
+      renderQuestionsEditor: function (questions) {
+        const container = document.getElementById('questions-container');
+        container.innerHTML = '';
+        (questions || []).forEach(function (q) {
+          container.appendChild(teacher.createQuestionCard(q));
+        });
+      },
+
+      moveQuestion: function (card, direction) {
+        const container = card.parentElement;
+        if (direction === -1 && card.previousElementSibling) {
+          container.insertBefore(card, card.previousElementSibling);
+        } else if (direction === 1 && card.nextElementSibling) {
+          container.insertBefore(card.nextElementSibling, card);
+        }
+      },
+
+      addQuestion: function () {
+        const container = document.getElementById('questions-container');
+        const newQ = { id: this.nextQuestionId(), text: '', type: 'SCALE_1_10', required: true };
+        const card = this.createQuestionCard(newQ);
+        container.appendChild(card);
+        const input = card.querySelector('.q-text');
+        if (input) input.focus();
+      },
+
+      saveQuestions: function () {
+        const cards = document.querySelectorAll('#questions-container .question-card');
+        const questions = [];
+        let missingText = false;
+
+        cards.forEach(function (card) {
+          const text = card.querySelector('.q-text').value.trim();
+          if (!text) missingText = true;
+          questions.push({
+            id: card.dataset.qid,
+            text: text,
+            type: card.querySelector('.q-type').value,
+            required: card.querySelector('.q-required').checked
+          });
+        });
+
+        if (missingText) {
+          ui.showToast('Todas las preguntas deben tener un enunciado.', 'error');
+          return;
+        }
+
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.questions) {
+              app.state.questions = res.questions;
+              teacher.renderQuestionsEditor(app.state.questions);
+            }
+            ui.hideLoading();
+            ui.showToast('Diseño de preguntas guardado.', 'success');
+          })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiSaveQuestions(questions);
+      },
+
+      renderGroupsEditor: function (groups) {
+        const container = document.getElementById('groups-container');
+        container.innerHTML = '';
+        (groups || []).forEach(function (g) {
+          teacher.addGroup(g, true);
+        });
+      },
+
+      updateImagePreview: function (input) {
+        const card = input.closest('.group-card');
+        const img = card.querySelector('.preview-img');
+        const placeholder = card.querySelector('.no-image-placeholder');
+        const val = input.value.trim();
+
+        if (!val) {
+          img.removeAttribute('src');
+          img.classList.add('hidden');
+          placeholder.classList.remove('hidden');
+          return;
+        }
+
+        if (!PeerReviewUtils.isSafeHttpsUrl(val)) {
+          img.removeAttribute('src');
+          img.classList.add('hidden');
+          placeholder.classList.remove('hidden');
+          ui.showToast('La URL de la imagen debe comenzar por https://', 'error');
+          return;
+        }
+
+        img.src = val;
+        img.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+      },
+
+      addGroup: function (data, isSaved) {
+        const d = data || { code: '', name: '', gameTitle: '', image: '' };
+        const container = document.getElementById('groups-container');
+        const safeImg = PeerReviewUtils.isSafeHttpsUrl(d.image) ? d.image : '';
+
+        const div = document.createElement('div');
+        div.className = 'group-card stack-sm';
+        div.dataset.savedCode = isSaved ? String(d.code || '') : '';
+        div.innerHTML =
+          '<div class="row-between" style="gap:6px;">' +
+            '<strong style="font-size:13px;color:var(--text-muted);">Equipo</strong>' +
+            '<div class="row-wrap" style="gap:6px;">' +
+              '<button type="button" class="btn btn-sm" data-g-action="evaluate" title="Evaluar grupo">Evaluar</button>' +
+              '<button type="button" class="btn btn-sm" data-g-action="report" title="Ver informe">Informe</button>' +
+              '<button type="button" class="btn btn-sm btn-danger-ghost" data-g-action="remove" title="Eliminar grupo" aria-label="Eliminar grupo">✕</button>' +
+            '</div>' +
+          '</div>' +
+          '<div>' +
+            '<label class="field-label">Código</label>' +
+            '<input type="text" class="input g-code" maxlength="40" placeholder="G01" value="' + esc(d.code || '') + '">' +
+          '</div>' +
+          '<div>' +
+            '<label class="field-label">Nombre del grupo / localidad</label>' +
+            '<input type="text" class="input g-name" maxlength="200" placeholder="Equipo Alfa" value="' + esc(d.name || '') + '">' +
+          '</div>' +
+          '<div>' +
+            '<label class="field-label">Título del videojuego</label>' +
+            '<input type="text" class="input g-gametitle" maxlength="200" placeholder="Título del proyecto" value="' + esc(d.gameTitle || '') + '">' +
+          '</div>' +
+          '<div>' +
+            '<label class="field-label">Imagen 4:3 (https://)</label>' +
+            '<input type="url" class="input g-image" maxlength="1000" placeholder="https://..." value="' + esc(safeImg) + '">' +
+          '</div>' +
+          '<div class="group-preview-box">' +
+            '<img class="preview-img' + (safeImg ? '' : ' hidden') + '" alt="Vista previa del juego" loading="lazy"' + (safeImg ? ' src="' + esc(safeImg) + '"' : '') + '>' +
+            '<span class="no-image-placeholder' + (safeImg ? ' hidden' : '') + '" style="font-size:12px;color:var(--text-muted);">Sin imagen</span>' +
+          '</div>';
+
+        const imgEl = div.querySelector('.preview-img');
+        imgEl.addEventListener('error', function () {
+          imgEl.classList.add('hidden');
+          div.querySelector('.no-image-placeholder').classList.remove('hidden');
+        });
+
+        div.querySelector('.g-image').addEventListener('blur', function () {
+          teacher.updateImagePreview(this);
+        });
+
+        container.appendChild(div);
+      },
+
+      saveGroups: function () {
+        const cards = document.querySelectorAll('#groups-container .group-card');
+        const groups = [];
+        const seen = new Set();
+
+        for (let i = 0; i < cards.length; i++) {
+          const card = cards[i];
+          const code = card.querySelector('.g-code').value.trim();
+          const name = card.querySelector('.g-name').value.trim();
+          const gameTitle = card.querySelector('.g-gametitle').value.trim();
+          const image = card.querySelector('.g-image').value.trim();
+
+          if (!code) {
+            ui.showToast('Todos los grupos deben tener un código.', 'error');
+            card.querySelector('.g-code').focus();
+            return;
+          }
+          if (seen.has(code)) {
+            ui.showToast('Código de grupo duplicado: ' + code, 'error');
+            card.querySelector('.g-code').focus();
+            return;
+          }
+          if (image && !PeerReviewUtils.isSafeHttpsUrl(image)) {
+            ui.showToast('Imagen no válida en grupo ' + code + ': usa solo enlaces https://', 'error');
+            card.querySelector('.g-image').focus();
+            return;
+          }
+          seen.add(code);
+          groups.push({ code: code, name: name, gameTitle: gameTitle, image: image });
+        }
+
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.groups) {
+              app.state.groups = res.groups;
+              teacher.renderGroupsEditor(app.state.groups);
+              teacher.renderStudentsEditor(app.state.students);
+              teacher.populateGroupFilter();
+              teacher.renderParticipationMatrix();
+              teacher.updateStats();
+            }
+            ui.hideLoading();
+            ui.showToast('Grupos guardados.', 'success');
+          })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiSaveGroups(groups);
+      },
+
+      renderStudentsEditor: function (students) {
+        const tbody = document.getElementById('students-table-body');
+        tbody.innerHTML = '';
+        (students || []).forEach(function (s) { teacher.addStudentRow(s); });
+      },
+
+      addStudentRow: function (data) {
+        const d = data || { name: '', email: '', group: '' };
+        const tbody = document.getElementById('students-table-body');
+        const tr = document.createElement('tr');
+        tr.className = 'student-row';
+
+        let groupOptions = '<option value="">Sin grupo</option>';
+        (app.state.groups || []).forEach(function (g) {
+          const selected = String(g.code) === String(d.group || '') ? ' selected' : '';
+          groupOptions += '<option value="' + esc(g.code) + '"' + selected + '>' + esc(g.code + (g.name ? ' - ' + g.name : '')) + '</option>';
+        });
+        if (d.group && !(app.state.groups || []).some(function (g) { return String(g.code) === String(d.group); })) {
+          groupOptions += '<option value="' + esc(d.group) + '" selected>' + esc(d.group + ' (no registrado)') + '</option>';
+        }
+
+        tr.innerHTML =
+          '<td><input type="text" class="input s-name" maxlength="200" placeholder="Nombre" value="' + esc(d.name || '') + '"></td>' +
+          '<td><input type="email" class="input s-email" maxlength="200" placeholder="correo@ejemplo.edu" value="' + esc(d.email || '') + '"></td>' +
+          '<td><select class="select s-group">' + groupOptions + '</select></td>' +
+          '<td style="text-align:right;"><button type="button" class="btn btn-sm btn-danger-ghost" data-s-action="remove">Eliminar</button></td>';
+        tbody.appendChild(tr);
+      },
+
+      importCSV: function () {
+        const inputEl = document.getElementById('csv-input');
+        const records = PeerReviewUtils.parseCsvText(inputEl.value);
+        if (records.length === 0) {
+          ui.showToast('No se detectaron líneas válidas (Nombre, Correo, CódigoGrupo).', 'error');
+          return;
+        }
+
+        const existingEmails = new Set();
+        document.querySelectorAll('#students-table-body .student-row .s-email').forEach(function (inp) {
+          const em = inp.value.trim().toLowerCase();
+          if (em) existingEmails.add(em);
+        });
+
+        const knownGroups = new Set((app.state.groups || []).map(function (g) { return String(g.code); }));
+        let added = 0;
+        let duplicates = 0;
+        let unknownGroups = 0;
+
+        records.forEach(function (rec) {
+          if (!rec.name || !rec.email) return;
+          if (existingEmails.has(rec.email)) {
+            duplicates++;
+            return;
+          }
+          existingEmails.add(rec.email);
+          if (rec.group && !knownGroups.has(rec.group)) {
+            unknownGroups++;
+          }
+          teacher.addStudentRow(rec);
+          added++;
+        });
+
+        inputEl.value = '';
+        let msg = 'Añadidos ' + added + ' estudiantes.';
+        if (duplicates) msg += ' Omitidos ' + duplicates + ' duplicados.';
+        if (unknownGroups) msg += ' Aviso: ' + unknownGroups + ' con grupo no creado aún.';
+        ui.showToast(msg, unknownGroups ? 'info' : 'success');
+      },
+
+      saveStudents: function () {
+        const rows = document.querySelectorAll('#students-table-body .student-row');
+        const students = [];
+        const seen = new Set();
+
+        for (let i = 0; i < rows.length; i++) {
+          const tr = rows[i];
+          const name = tr.querySelector('.s-name').value.trim();
+          const email = tr.querySelector('.s-email').value.trim().toLowerCase();
+          const group = tr.querySelector('.s-group').value.trim();
+
+          if (!name || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            ui.showToast('Fila ' + (i + 1) + ': introduce un nombre y correo válido.', 'error');
+            return;
+          }
+          if (seen.has(email)) {
+            ui.showToast('Correo duplicado: ' + email, 'error');
+            return;
+          }
+          seen.add(email);
+          students.push({ name: name, email: email, group: group });
+        }
+
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.students) {
+              app.state.students = res.students;
+              teacher.renderStudentsEditor(app.state.students);
+              teacher.updateStats();
+              teacher.populateReviewerFilter();
+              teacher.renderParticipationMatrix();
+            }
+            ui.hideLoading();
+            ui.showToast('Estudiantes guardados.', 'success');
+          })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiSaveStudents(students);
+      },
+
+      viewGroupReport: function (groupCode) {
+        if (!groupCode) return;
+        ui.showLoading();
+        document.getElementById('report-group-name').textContent = groupCode;
+
+        google.script.run
+          .withSuccessHandler(function (data) {
+            renderFeedbackPanel('teacher-radar-container', 'teacher-score-summary', 'teacher-text-feedback', data);
             ui.hideLoading();
             ui.openModal('modal-group-report');
-        },
-
-        renderResponseFeed: function () {
-            const state = app.state.pagination;
-
-            // Get current filter values
-            state.filterGroup = document.getElementById('filter-target-group').value;
-            state.filterReviewer = document.getElementById('filter-reviewer').value;
-            state.rowsPerPage = document.getElementById('rows-per-page').value;
-
-            let filtered = app.state.responses.filter(r => {
-                const matchGroup = state.filterGroup === 'ALL' || r.targetGroup === state.filterGroup;
-                const matchReviewer = state.filterReviewer === 'ALL' || r.reviewerEmail === state.filterReviewer;
-                return matchGroup && matchReviewer;
-            });
-
-            // Sort
-            filtered.sort((a, b) => {
-                const dateA = new Date(a.timestamp).getTime();
-                const dateB = new Date(b.timestamp).getTime();
-                return state.sortOrder === 'desc' ? dateB - dateA : dateA - dateB;
-            });
-
-            // Pagination
-            const totalRows = filtered.length;
-            const rowsPerPage = state.rowsPerPage === 'ALL' ? totalRows : parseInt(state.rowsPerPage);
-            const totalPages = Math.ceil(totalRows / rowsPerPage) || 1;
-
-            // Ensure current page is valid
-            if (state.currentPage > totalPages) state.currentPage = totalPages;
-            if (state.currentPage < 1) state.currentPage = 1;
-
-            const startIndex = (state.currentPage - 1) * rowsPerPage;
-            const endIndex = startIndex + rowsPerPage;
-            const pageData = filtered.slice(startIndex, endIndex);
-
-            // Render Table
-            const tbody = document.getElementById('responses-table-body');
-            tbody.innerHTML = '';
-
-            if (pageData.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="5" class="px-6 py-4 text-center text-gray-500">No responses found matching filters.</td></tr>';
-            } else {
-                pageData.forEach(r => {
-                    const reviewerDisplay = this.getReviewerDisplayName(r.reviewerEmail);
-                    const isTeacher = app.state.teachers.some(t => t.email === r.reviewerEmail);
-                    const teacherBadge = isTeacher
-                        ? '<span class="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-purple-100 text-purple-800">Teacher</span>'
-                        : '';
-
-                    const tr = document.createElement('tr');
-                    tr.innerHTML = `
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${r.timestamp ? new Date(r.timestamp).toLocaleString() : ''}</td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 flex items-center">
-                ${reviewerDisplay}
-                ${teacherBadge}
-            </td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${r.targetGroup || ''}</td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${r.questionId || ''}</td>
-            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-medium">${r.value || ''}</td>
-          `;
-                    tbody.appendChild(tr);
-                });
-            }
-
-            // Update Controls
-            document.getElementById('pagination-info').textContent = `Page ${state.currentPage} of ${totalPages} (${totalRows} total)`;
-            document.getElementById('btn-prev-page').disabled = state.currentPage === 1;
-            document.getElementById('btn-next-page').disabled = state.currentPage === totalPages;
-
-            // Update Sort Button Label
-            const sortLabel = document.getElementById('sort-label');
-            sortLabel.textContent = state.sortOrder === 'desc' ? 'Newest First' : 'Oldest First';
-
-            // Update Name Toggle Label
-            document.getElementById('name-toggle-label').textContent = state.showNames ? 'Show Emails' : 'Show Names';
-        },
-
-        getReviewerDisplayName: function (email) {
-            if (!app.state.pagination.showNames) return email;
-
-            // Check Students
-            if (app.state.studentData && app.state.studentData.email === email) return app.state.studentData.name; // Self (unlikely for teacher view but safe)
-
-            // We need access to full student list. It is passed to renderStudentsEditor but not stored in app.state globally in a convenient map.
-            // Let's use the students array passed in renderDashboard.
-            // Wait, renderDashboard calls renderStudentsEditor(data.students).
-            // We should store students in app.state too.
-
-            // Check Teachers
-            const teacher = app.state.teachers.find(t => t.email === email);
-            if (teacher) return teacher.name;
-
-            // Check Students (we need to ensure app.state.students is populated)
-            // Assuming app.state.students is populated in renderDashboard (I will add it there)
-            const student = app.state.students ? app.state.students.find(s => s.email === email) : null;
-            if (student) return student.name;
-
-            return email; // Fallback
-        },
-
-        populateReviewerFilter: function () {
-            const reviewerFilter = document.getElementById('filter-reviewer');
-            const currentSelection = reviewerFilter.value;
-
-            const uniqueEmails = [...new Set(app.state.responses.map(r => r.reviewerEmail))].filter(Boolean);
-
-            // Map to display objects
-            const options = uniqueEmails.map(email => {
-                return {
-                    email: email,
-                    display: this.getReviewerDisplayName(email)
-                };
-            });
-
-            // Sort with locale
-            options.sort((a, b) => a.display.localeCompare(b.display));
-
-            reviewerFilter.innerHTML = '<option value="ALL">All Reviewers</option>';
-            options.forEach(opt => {
-                const selected = opt.email === currentSelection ? 'selected' : '';
-                reviewerFilter.innerHTML += `<option value="${opt.email}" ${selected}>${opt.display}</option>`;
-            });
-        },
-
-        toggleNameDisplay: function () {
-            app.state.pagination.showNames = !app.state.pagination.showNames;
-            this.populateReviewerFilter();
-            this.renderResponseFeed();
-        },
-
-        renderParticipationMatrix: function () {
-            const students = app.state.students || [];
-            const groups = app.state.groups || [];
-            const responses = app.state.responses || [];
-            const teachers = app.state.teachers || [];
-            const config = app.state.config || {};
-            const showTeachers = app.state.pagination.showTeachers;
-
-            console.log("Rendering Participation Matrix", { students: students.length, groups: groups.length, responses: responses.length });
-
-            if (students.length === 0 || groups.length === 0) {
-                console.warn("No students or groups to render matrix");
-                return;
-            }
-
-            // 1. Sort Data
-            students.sort((a, b) => a.name.localeCompare(b.name));
-            groups.sort((a, b) => a.code.localeCompare(b.code));
-
-            // 2. Build Response Map (reviewerEmail_targetGroup -> true)
-            const responseMap = new Set();
-            responses.forEach(r => {
-                responseMap.add(`${r.reviewerEmail}_${r.targetGroup}`);
-            });
-
-            // 3. Build Header
-            const thead = document.getElementById('participation-table-header');
-            let headerHTML = `
-                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider sticky left-0 bg-gray-50 z-10 border-r border-gray-200 whitespace-nowrap">Student / Reviewer</th>
-                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider border-r border-gray-200 whitespace-nowrap">Group</th>
-            `;
-            groups.forEach(g => {
-                headerHTML += `<th class="px-2 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider w-16 whitespace-nowrap">${g.code}</th>`;
-            });
-            thead.innerHTML = headerHTML;
-
-            // 4. Build Rows
-            const tbody = document.getElementById('participation-table-body');
-            tbody.innerHTML = '';
-
-            // Helper to render row
-            const renderRow = (name, email, group, isTeacher) => {
-                const tr = document.createElement('tr');
-                if (isTeacher) tr.classList.add('bg-purple-50');
-
-                let rowHTML = `
-                    <td class="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 ${isTeacher ? 'bg-purple-50' : 'bg-white'} border-r border-gray-200">
-                        ${name} <span class="text-gray-400 font-normal ml-1 text-xs">&lt;${email}&gt;</span>
-                    </td>
-                    <td class="px-4 py-2 whitespace-nowrap text-sm text-gray-500 border-r border-gray-200">${group || '-'}</td>
-                `;
-
-                groups.forEach(g => {
-                    const isSelf = group === g.code;
-                    const hasResponse = responseMap.has(`${email}_${g.code}`);
-                    let cellContent = '';
-                    let cellClass = 'text-center border-l border-gray-100';
-
-                    if (hasResponse) {
-                        cellContent = '<span class="text-green-600 font-bold text-lg">✓</span>';
-                        cellClass += ' bg-green-50';
-                    } else if (!isTeacher && isSelf && !config.allowSelfEval) {
-                        cellContent = '<span class="text-gray-300 font-bold">N/A</span>';
-                        cellClass += ' bg-gray-50';
-                    } else {
-                        cellContent = '<span class="text-red-300 font-bold text-lg">✕</span>';
-                    }
-
-                    rowHTML += `<td class="${cellClass}">${cellContent}</td>`;
-                });
-
-                tr.innerHTML = rowHTML;
-                tbody.appendChild(tr);
-            };
-
-            // Render Students
-            students.forEach(s => renderRow(s.name, s.email, s.group, false));
-
-            // Render Teachers (if enabled)
-            if (showTeachers) {
-                teachers.forEach(t => renderRow(t.name, t.email, null, true));
-            }
-
-            // Update Toggle Label
-            document.getElementById('teacher-toggle-label').textContent = showTeachers ? 'Hide Teachers' : 'Show Teachers';
-        },
-
-        toggleParticipationTeachers: function () {
-            app.state.pagination.showTeachers = !app.state.pagination.showTeachers;
-            this.renderParticipationMatrix();
-        },
-
-        exportParticipationCSV: function () {
-            const students = app.state.students || [];
-            const groups = app.state.groups || [];
-            const responses = app.state.responses || [];
-            const teachers = app.state.teachers || [];
-            const showTeachers = app.state.pagination.showTeachers;
-
-            // Sort
-            students.sort((a, b) => a.name.localeCompare(b.name));
-            groups.sort((a, b) => a.code.localeCompare(b.code));
-
-            // Map
-            const responseMap = new Set();
-            responses.forEach(r => {
-                responseMap.add(`${r.reviewerEmail}_${r.targetGroup}`);
-            });
-
-            // CSV Header
-            let csvContent = "data:text/csv;charset=utf-8,";
-            csvContent += "Name,Email,Group," + groups.map(g => g.code).join(",") + "\n";
-
-            // Helper row
-            const addRow = (name, email, group) => {
-                let row = `"${name}","${email}","${group || ''}"`;
-                groups.forEach(g => {
-                    const hasResponse = responseMap.has(`${email}_${g.code}`);
-                    row += "," + (hasResponse ? "1" : "0");
-                });
-                csvContent += row + "\n";
-            };
-
-            // Students
-            students.forEach(s => addRow(s.name, s.email, s.group));
-
-            // Teachers
-            if (showTeachers) {
-                teachers.forEach(t => addRow(t.name, t.email, "TEACHER"));
-            }
-
-            // Download
-            const encodedUri = encodeURI(csvContent);
-            const link = document.createElement("a");
-            link.setAttribute("href", encodedUri);
-            link.setAttribute("download", "participation_matrix.csv");
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-        },
-
-        changePage: function (delta) {
-            app.state.pagination.currentPage += delta;
-            this.renderResponseFeed();
-        },
-
-        toggleSortOrder: function () {
-            app.state.pagination.sortOrder = app.state.pagination.sortOrder === 'desc' ? 'asc' : 'desc';
-            this.renderResponseFeed();
-        },
-
-        openFeedbackModal: function (groupCode) {
-            this.currentFeedbackGroup = groupCode;
-            document.getElementById('teacher-survey-group-name').textContent = groupCode;
-
-            const form = document.getElementById('teacher-survey-form');
-            form.innerHTML = '';
-
-            // Reuse questions from app state
-            const questions = app.state.questions || [];
-
-            // Find existing responses from this teacher for this group
-            const myResponses = app.state.responses.filter(r =>
-                r.reviewerEmail === app.state.userEmail &&
-                r.targetGroup === groupCode
-            );
-
-            questions.forEach(q => {
-                const existing = myResponses.find(r => r.questionId === q.id);
-                const val = existing ? existing.value : '';
-
-                const div = document.createElement('div');
-                div.className = "space-y-3";
-
-                let inputHtml = '';
-                if (q.type === 'SCALE_1_10') {
-                    inputHtml = `
-          <div class="flex justify-between items-center bg-gray-50 p-4 rounded-xl">
-            <input type="range" min="1" max="10" value="${val || 5}" name="${q.id}" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600" oninput="this.nextElementSibling.textContent = this.value">
-            <span class="ml-4 text-xl font-bold text-indigo-600 w-8 text-center">${val || 5}</span>
-          </div>
-          <div class="flex justify-between text-xs text-gray-400 px-1">
-            <span>1 (Poor)</span>
-            <span>10 (Excellent)</span>
-          </div>
-        `;
-                } else {
-                    inputHtml = `
-          <textarea name="${q.id}" rows="3" class="w-full border-gray-300 rounded-xl shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-4" placeholder="Teacher feedback..." ${q.required ? 'required' : ''}>${val}</textarea>
-        `;
-                }
-
-                div.innerHTML = `
-        <label class="block text-lg font-medium text-gray-700">
-          ${q.text} ${q.required ? '<span class="text-red-500">*</span>' : ''}
-        </label>
-        ${inputHtml}
-      `;
-                form.appendChild(div);
-            });
-
-            const submitBtn = document.createElement('button');
-            submitBtn.type = 'submit';
-            submitBtn.className = "w-full py-4 bg-gradient-to-r from-green-600 to-teal-600 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition transform hover:-translate-y-1";
-            submitBtn.textContent = "Submit Teacher Feedback";
-            form.appendChild(submitBtn);
-
-            ui.openModal('modal-teacher-survey');
-        },
-
-        submitFeedback: function (e) {
-            e.preventDefault();
-            const form = e.target;
-            if (!form.checkValidity()) {
-                form.reportValidity();
-                return;
-            }
-
-            const formData = new FormData(form);
-            const answers = [];
-
-            for (let [key, value] of formData.entries()) {
-                const input = form.querySelector(`[name="${key}"]`);
-                if (input && input.required && !value.trim()) {
-                    ui.showToast("Please fill out all required fields.", 'error');
-                    input.focus();
-                    return;
-                }
-                answers.push({ questionId: key, value: value });
-            }
-
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(() => {
-                    ui.hideLoading();
-                    ui.closeModal('modal-teacher-survey');
-                    ui.showToast("Feedback submitted successfully!", 'success');
-                    // Refresh dashboard to see new response count
-                    this.loadDashboard();
-                })
-                .withFailureHandler(app.onError)
-                .submitReview(this.currentFeedbackGroup, answers);
+          })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiGetGroupReport(groupCode);
+      },
+
+      openFeedbackModal: function (groupCode) {
+        if (!groupCode) return;
+        this.currentFeedbackGroup = groupCode;
+        document.getElementById('teacher-survey-group-name').textContent = groupCode;
+
+        const form = document.getElementById('teacher-survey-form');
+        const myResponses = app.state.responses.filter(function (r) {
+          return r.reviewerEmail === app.state.userEmail && String(r.targetGroup) === String(groupCode);
+        });
+
+        buildSurveyFields(form, app.state.questions, myResponses, 'Guardar feedback docente');
+        ui.openModal('modal-teacher-survey');
+      },
+
+      submitFeedback: function (e) {
+        e.preventDefault();
+        const form = e.target;
+        const answers = collectAndValidateSurvey(form);
+        if (!answers) return;
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function () {
+            ui.closeModal('modal-teacher-survey');
+            ui.showToast('Feedback docente registrado.', 'success');
+            teacher.loadDashboard();
+          })
+          .withFailureHandler(function (err) {
+            if (submitBtn) submitBtn.disabled = false;
+            app.onError(err);
+          })
+          .apiSubmitReview(teacher.currentFeedbackGroup, answers);
+      },
+
+      populateGroupFilter: function () {
+        const groupFilter = document.getElementById('filter-target-group');
+        const current = groupFilter.value;
+        const codeSet = new Set();
+        (app.state.groups || []).forEach(function (g) {
+          if (g.code) codeSet.add(String(g.code));
+        });
+        (app.state.responses || []).forEach(function (r) {
+          if (r.targetGroup) codeSet.add(String(r.targetGroup));
+        });
+
+        const sorted = Array.from(codeSet).sort(function (a, b) { return a.localeCompare(b); });
+        groupFilter.innerHTML = '<option value="ALL">Todos los grupos</option>';
+        sorted.forEach(function (code) {
+          const opt = document.createElement('option');
+          opt.value = code;
+          opt.textContent = code;
+          if (code === current) opt.selected = true;
+          groupFilter.appendChild(opt);
+        });
+      },
+
+      getReviewerDisplayName: function (email) {
+        if (!app.state.pagination.showNames) return email;
+        const t = (app.state.teachers || []).find(function (item) { return item.email === email; });
+        if (t) return t.name;
+        const s = (app.state.students || []).find(function (item) { return item.email === email; });
+        if (s) return s.name;
+        return email;
+      },
+
+      populateReviewerFilter: function () {
+        const reviewerFilter = document.getElementById('filter-reviewer');
+        const current = reviewerFilter.value;
+        const uniqueEmails = Array.from(new Set(app.state.responses.map(function (r) { return r.reviewerEmail; }).filter(Boolean)));
+
+        const options = uniqueEmails.map(function (email) {
+          return { email: email, display: teacher.getReviewerDisplayName(email) };
+        }).sort(function (a, b) {
+          return String(a.display).localeCompare(String(b.display));
+        });
+
+        reviewerFilter.innerHTML = '<option value="ALL">Todos los revisores</option>';
+        options.forEach(function (opt) {
+          const el = document.createElement('option');
+          el.value = opt.email;
+          el.textContent = opt.display;
+          if (opt.email === current) el.selected = true;
+          reviewerFilter.appendChild(el);
+        });
+      },
+
+      renderResponseFeed: function (resetPage) {
+        const pState = app.state.pagination;
+        if (resetPage) pState.currentPage = 1;
+
+        pState.filterGroup = document.getElementById('filter-target-group').value;
+        pState.filterReviewer = document.getElementById('filter-reviewer').value;
+        pState.rowsPerPage = document.getElementById('rows-per-page').value;
+
+        const filtered = app.state.responses.filter(function (r) {
+          const matchG = pState.filterGroup === 'ALL' || String(r.targetGroup) === pState.filterGroup;
+          const matchR = pState.filterReviewer === 'ALL' || r.reviewerEmail === pState.filterReviewer;
+          return matchG && matchR;
+        });
+
+        filtered.sort(function (a, b) {
+          const da = new Date(a.timestamp).getTime() || 0;
+          const db = new Date(b.timestamp).getTime() || 0;
+          return pState.sortOrder === 'desc' ? db - da : da - db;
+        });
+
+        const totalRows = filtered.length;
+        const perPage = pState.rowsPerPage === 'ALL' ? Math.max(1, totalRows) : parseInt(pState.rowsPerPage, 10);
+        const totalPages = Math.max(1, Math.ceil(totalRows / perPage));
+
+        if (pState.currentPage > totalPages) pState.currentPage = totalPages;
+        if (pState.currentPage < 1) pState.currentPage = 1;
+
+        const startIdx = (pState.currentPage - 1) * perPage;
+        const pageData = filtered.slice(startIdx, startIdx + perPage);
+
+        const tbody = document.getElementById('responses-table-body');
+        tbody.innerHTML = '';
+
+        if (pageData.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">No hay respuestas que coincidan con los filtros.</td></tr>';
+        } else {
+          pageData.forEach(function (r) {
+            const reviewerDisplay = teacher.getReviewerDisplayName(r.reviewerEmail);
+            const isT = (app.state.teachers || []).some(function (t) { return t.email === r.reviewerEmail; });
+            const badge = isT ? ' <span class="pill pill-teacher">Docente</span>' : '';
+            const tsText = r.timestamp ? new Date(r.timestamp).toLocaleString('es-ES') : '';
+            const valText = (r.value !== undefined && r.value !== null) ? String(r.value) : '';
+
+            const tr = document.createElement('tr');
+            tr.innerHTML =
+              '<td style="white-space:nowrap;color:var(--text-muted);">' + esc(tsText) + '</td>' +
+              '<td style="white-space:nowrap;">' + esc(reviewerDisplay) + badge + '</td>' +
+              '<td style="white-space:nowrap;">' + esc(r.targetGroup || '') + '</td>' +
+              '<td style="white-space:nowrap;color:var(--text-muted);">' + esc(r.questionId || '') + '</td>' +
+              '<td style="font-weight:600;max-width:360px;word-break:break-word;">' + esc(valText) + '</td>';
+            tbody.appendChild(tr);
+          });
         }
+
+        document.getElementById('pagination-info').textContent = 'Página ' + pState.currentPage + ' de ' + totalPages + ' (' + totalRows + ' en total)';
+        document.getElementById('btn-prev-page').disabled = pState.currentPage <= 1;
+        document.getElementById('btn-next-page').disabled = pState.currentPage >= totalPages;
+        document.getElementById('btn-sort-order').textContent = pState.sortOrder === 'desc' ? 'Más recientes primero' : 'Más antiguos primero';
+        document.getElementById('btn-toggle-name').textContent = pState.showNames ? 'Mostrar correos' : 'Mostrar nombres';
+      },
+
+      toggleNameDisplay: function () {
+        app.state.pagination.showNames = !app.state.pagination.showNames;
+        this.populateReviewerFilter();
+        this.renderResponseFeed(false);
+      },
+
+      toggleSortOrder: function () {
+        app.state.pagination.sortOrder = app.state.pagination.sortOrder === 'desc' ? 'asc' : 'desc';
+        this.renderResponseFeed(true);
+      },
+
+      changePage: function (delta) {
+        app.state.pagination.currentPage += delta;
+        this.renderResponseFeed(false);
+      },
+
+      renderParticipationMatrix: function () {
+        const students = (app.state.students || []).slice().sort(function (a, b) {
+          return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+        const groups = (app.state.groups || []).slice().sort(function (a, b) {
+          return String(a.code || '').localeCompare(String(b.code || ''));
+        });
+        const teachers = app.state.teachers || [];
+        const showTeachers = app.state.pagination.showTeachers;
+        const allowSelfEval = Boolean(app.state.config.allowSelfEval);
+
+        const thead = document.getElementById('participation-table-header');
+        const tbody = document.getElementById('participation-table-body');
+        thead.innerHTML = '';
+        tbody.innerHTML = '';
+
+        document.getElementById('btn-toggle-teachers').textContent = showTeachers ? 'Ocultar profesorado' : 'Mostrar profesorado';
+
+        if (groups.length === 0 || (students.length === 0 && !showTeachers)) {
+          thead.innerHTML = '<th>Participante</th><th>Grupo</th>';
+          tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--text-muted);padding:20px;">Añade grupos y estudiantes para ver la matriz de participación.</td></tr>';
+          return;
+        }
+
+        const responseSet = new Set();
+        (app.state.responses || []).forEach(function (r) {
+          responseSet.add(String(r.reviewerEmail) + '|' + String(r.targetGroup));
+        });
+
+        let headerHtml = '<th class="sticky-col">Revisor</th><th>Grupo</th>';
+        groups.forEach(function (g) {
+          headerHtml += '<th style="text-align:center;">' + esc(g.code) + '</th>';
+        });
+        thead.innerHTML = headerHtml;
+
+        const appendRow = function (name, email, group, isT) {
+          const tr = document.createElement('tr');
+          if (isT) tr.style.background = 'var(--teacher-bg)';
+
+          let cells =
+            '<td class="sticky-col" style="' + (isT ? 'background:var(--teacher-bg);' : '') + 'white-space:nowrap;">' +
+              '<strong>' + esc(name) + '</strong> <span style="color:var(--text-muted);font-size:12px;">&lt;' + esc(email) + '&gt;</span>' +
+            '</td>' +
+            '<td style="white-space:nowrap;color:var(--text-muted);">' + esc(group || '-') + '</td>';
+
+          groups.forEach(function (g) {
+            const isSelf = String(group || '') === String(g.code);
+            const hasResp = responseSet.has(String(email) + '|' + String(g.code));
+            if (hasResp) {
+              cells += '<td class="matrix-cell matrix-ok" title="Enviado">✓</td>';
+            } else if (!isT && isSelf && !allowSelfEval) {
+              cells += '<td class="matrix-cell matrix-na" title="Autoevaluación desactivada">N/A</td>';
+            } else {
+              cells += '<td class="matrix-cell matrix-miss" title="Pendiente">✕</td>';
+            }
+          });
+
+          tr.innerHTML = cells;
+          tbody.appendChild(tr);
+        };
+
+        students.forEach(function (s) { appendRow(s.name, s.email, s.group, false); });
+        if (showTeachers) {
+          teachers.forEach(function (t) { appendRow(t.name, t.email, 'DOCENTE', true); });
+        }
+      },
+
+      toggleParticipationTeachers: function () {
+        app.state.pagination.showTeachers = !app.state.pagination.showTeachers;
+        this.renderParticipationMatrix();
+      },
+
+      exportParticipationCSV: function () {
+        const students = (app.state.students || []).slice().sort(function (a, b) {
+          return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+        const groups = (app.state.groups || []).slice().sort(function (a, b) {
+          return String(a.code || '').localeCompare(String(b.code || ''));
+        });
+        const teachers = app.state.teachers || [];
+        const showTeachers = app.state.pagination.showTeachers;
+
+        const responseSet = new Set();
+        (app.state.responses || []).forEach(function (r) {
+          responseSet.add(String(r.reviewerEmail) + '|' + String(r.targetGroup));
+        });
+
+        const headers = ['Nombre', 'Correo', 'Grupo'].concat(groups.map(function (g) { return String(g.code); }));
+        const rows = [];
+
+        const pushParticipant = function (name, email, group) {
+          const row = [name, email, group || ''];
+          groups.forEach(function (g) {
+            row.push(responseSet.has(String(email) + '|' + String(g.code)) ? '1' : '0');
+          });
+          rows.push(row);
+        };
+
+        students.forEach(function (s) { pushParticipant(s.name, s.email, s.group); });
+        if (showTeachers) {
+          teachers.forEach(function (t) { pushParticipant(t.name, t.email, 'DOCENTE'); });
+        }
+
+        const csv = PeerReviewUtils.buildCsvContent(headers, rows);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'matriz_participacion.csv';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      }
     };
 
     /**
-     * Student Logic
+     * Lógica del Panel de Estudiantes (Mobile-First)
      */
-    window.student = {
-        init: function () {
+    const student = {
+      currentTargetGroup: '',
+
+      init: function () {
+        ui.showView('student-view');
+        const st = app.state.studentData || {};
+        document.getElementById('student-name').textContent = st.name || 'Estudiante';
+        document.getElementById('student-group').textContent = 'Grupo: ' + (st.group || 'Sin asignar');
+        this.loadDashboard();
+      },
+
+      loadDashboard: function () {
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (data) { student.onDashboardData(data); })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiGetStudentDashboard();
+      },
+
+      onDashboardData: function (data) {
+        app.state.targetGroups = data.targetGroups || [];
+        app.state.questions = data.questions || [];
+        app.state.myResponses = data.myResponses || [];
+        app.state.config = data.config || app.state.config;
+        app.state.groups = data.groups || [];
+        if (data.student) app.state.studentData = data.student;
+
+        const ownGroupObj = app.state.groups.find(function (g) {
+          return String(g.code) === String(app.state.studentData.group);
+        });
+        const groupLabel = ownGroupObj
+          ? (ownGroupObj.code + (ownGroupObj.gameTitle ? ' · ' + ownGroupObj.gameTitle : ''))
+          : (app.state.studentData.group || 'Sin grupo');
+        document.getElementById('student-group').textContent = 'Tu equipo: ' + groupLabel;
+
+        const reviewedSet = new Set(app.state.myResponses.map(function (r) { return String(r.targetGroup); }));
+        const doneCount = app.state.targetGroups.filter(function (code) { return reviewedSet.has(String(code)); }).length;
+        document.getElementById('student-progress').textContent = doneCount + ' de ' + app.state.targetGroups.length + ' proyectos evaluados';
+
+        const surveyBadge = document.getElementById('badge-survey-status');
+        if (app.state.config.surveyActive) {
+          surveyBadge.className = 'pill pill-success';
+          surveyBadge.textContent = 'Encuesta abierta';
+        } else {
+          surveyBadge.className = 'pill pill-muted';
+          surveyBadge.textContent = 'Encuesta cerrada';
+        }
+
+        const fbBadge = document.getElementById('badge-feedback-status');
+        if (app.state.config.showFeedback) {
+          fbBadge.className = 'pill pill-success';
+          fbBadge.textContent = 'Disponible';
+        } else {
+          fbBadge.className = 'pill pill-muted';
+          fbBadge.textContent = 'Pendiente de publicación';
+        }
+
+        ui.hideLoading();
+      },
+
+      openFeedbackSelection: function () {
+        if (!app.state.config.surveyActive) {
+          ui.showToast('La encuesta está cerrada en este momento.', 'info');
+          return;
+        }
+
+        const list = document.getElementById('group-list');
+        list.innerHTML = '';
+
+        if (!app.state.targetGroups || app.state.targetGroups.length === 0) {
+          list.innerHTML = '<p style="color:var(--text-muted);font-size:14px;">No hay proyectos disponibles para evaluar.</p>';
+          ui.openModal('modal-select-group');
+          return;
+        }
+
+        app.state.targetGroups.forEach(function (groupCode) {
+          const groupData = app.state.groups.find(function (g) {
+            return String(g.code) === String(groupCode);
+          }) || { code: groupCode, name: groupCode, gameTitle: '', image: '' };
+
+          const reviewed = app.state.myResponses.some(function (r) {
+            return String(r.targetGroup) === String(groupCode);
+          });
+          const safeImg = PeerReviewUtils.isSafeHttpsUrl(groupData.image) ? groupData.image : '';
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'group-pick-card' + (reviewed ? ' is-reviewed' : '');
+          btn.dataset.targetCode = groupCode;
+          btn.innerHTML =
+            (safeImg
+              ? '<img class="group-pick-img" src="' + esc(safeImg) + '" alt="' + esc(groupData.gameTitle || groupData.name || groupData.code) + '" loading="lazy">'
+              : '<div class="group-pick-placeholder" aria-hidden="true">🎮</div>') +
+            '<div class="group-pick-scrim"></div>' +
+            '<div class="group-pick-info">' +
+              '<div class="group-pick-code">' + esc(groupData.code) + '</div>' +
+              '<div class="group-pick-title">' + esc(groupData.gameTitle || 'Proyecto sin título') + '</div>' +
+              '<p class="group-pick-name">' + esc(groupData.name || '') + '</p>' +
+              '<span class="pill ' + (reviewed ? 'pill-success' : 'pill-warn') + '" style="margin-top:8px;">' +
+                (reviewed ? '✓ Evaluado (editar)' : 'Pendiente') +
+              '</span>' +
+            '</div>';
+
+          if (safeImg) {
+            const img = btn.querySelector('.group-pick-img');
+            img.addEventListener('error', function () {
+              img.remove();
+              const ph = document.createElement('div');
+              ph.className = 'group-pick-placeholder';
+              ph.setAttribute('aria-hidden', 'true');
+              ph.textContent = '🎮';
+              btn.insertBefore(ph, btn.firstChild);
+            });
+          }
+
+          list.appendChild(btn);
+        });
+
+        ui.openModal('modal-select-group');
+      },
+
+      startSurvey: function (targetGroup) {
+        ui.closeModal('modal-select-group');
+        this.currentTargetGroup = targetGroup;
+
+        const groupData = app.state.groups.find(function (g) { return String(g.code) === String(targetGroup); });
+        const label = groupData && groupData.gameTitle
+          ? (groupData.code + ' · ' + groupData.gameTitle)
+          : String(targetGroup);
+
+        document.getElementById('survey-target-group').textContent = label;
+        document.getElementById('survey-sticky-label').textContent = label;
+
+        const existingResponses = app.state.myResponses.filter(function (r) {
+          return String(r.targetGroup) === String(targetGroup);
+        });
+
+        const form = document.getElementById('survey-form');
+        buildSurveyFields(form, app.state.questions, existingResponses, 'Enviar evaluación');
+        ui.showView('survey-form-view');
+      },
+
+      submitSurvey: function (e) {
+        e.preventDefault();
+        const form = e.target;
+        const answers = collectAndValidateSurvey(form);
+        if (!answers) return;
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function () {
             ui.showView('student-view');
-            document.getElementById('student-name').textContent = app.state.studentData.name;
-            document.getElementById('student-group').textContent = app.state.studentData.group;
+            ui.showToast('¡Evaluación enviada correctamente!', 'success');
+            student.loadDashboard();
+          })
+          .withFailureHandler(function (err) {
+            if (submitBtn) submitBtn.disabled = false;
+            app.onError(err);
+          })
+          .apiSubmitReview(student.currentTargetGroup, answers);
+      },
 
-            this.loadDashboard();
-        },
+      viewMyFeedback: function () {
+        if (!app.state.config.showFeedback) {
+          ui.showToast('El profesorado aún no ha activado la visualización del feedback.', 'info');
+          return;
+        }
 
-        loadDashboard: function () {
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(this.onDashboardData)
-                .withFailureHandler(app.onError)
-                .getStudentDashboardData();
-        },
-
-        onDashboardData: function (data) {
-            app.state.targetGroups = data.targetGroups;
-            app.state.questions = data.questions;
-            app.state.myResponses = data.myResponses;
-            app.state.config = data.config;
-            app.state.groups = data.groups; // Ensure groups are loaded for student view
-            ui.hideLoading();
-        },
-
-        openFeedbackSelection: function () {
-            if (!app.state.config.surveyActive) {
-                ui.showToast("The survey is currently closed.", 'info');
-                return;
-            }
-
-            const list = document.getElementById('group-list');
-            list.innerHTML = '';
-
-            app.state.targetGroups.forEach(groupCode => {
-                // Find full group data
-                const groupData = app.state.groups.find(g => g.code === groupCode) || { code: groupCode, name: groupCode, gameTitle: '', image: '' };
-
-                // Check if already reviewed
-                const reviewed = app.state.myResponses.some(r => r.targetGroup === groupCode);
-
-                const div = document.createElement('div');
-                div.className = `relative group rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition cursor-pointer border-2 ${reviewed ? 'border-green-400' : 'border-transparent'}`;
-                div.onclick = () => this.startSurvey(groupCode);
-
-                div.innerHTML = `
-        <div class="aspect-w-4 aspect-h-3 bg-gray-200">
-          ${groupData.image
-                        ? `<img src="${groupData.image}" class="w-full h-full object-cover transition transform group-hover:scale-105" alt="${groupData.name}">`
-                        : `<div class="w-full h-full flex items-center justify-center text-gray-400"><svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg></div>`
-                    }
-        </div>
-        <div class="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-80"></div>
-        <div class="absolute bottom-0 left-0 right-0 p-4 text-white">
-          <p class="text-xs font-bold uppercase tracking-wider opacity-75">${groupData.code}</p>
-          <h3 class="text-xl font-bold leading-tight">${groupData.gameTitle || 'Untitled Game'}</h3>
-          <p class="text-sm opacity-90">${groupData.name}</p>
-          ${reviewed ? '<span class="inline-block mt-2 px-2 py-1 bg-green-500 text-xs rounded-full font-bold">Completed</span>' : ''}
-        </div>
-      `;
-                list.appendChild(div);
-            });
-
-            ui.openModal('modal-select-group');
-        },
-
-        startSurvey: function (targetGroup) {
-            ui.closeModal('modal-select-group');
-            this.currentTargetGroup = targetGroup;
-
-            document.getElementById('survey-target-group').textContent = targetGroup;
-            const form = document.getElementById('survey-form');
-            form.innerHTML = '';
-
-            // Pre-fill if exists
-            const existingResponses = app.state.myResponses.filter(r => r.targetGroup === targetGroup);
-
-            app.state.questions.forEach(q => {
-                const existing = existingResponses.find(r => r.questionId === q.id);
-                const val = existing ? existing.value : '';
-
-                const div = document.createElement('div');
-                div.className = "space-y-3";
-
-                let inputHtml = '';
-                if (q.type === 'SCALE_1_10') {
-                    inputHtml = `
-          <div class="flex justify-between items-center bg-gray-50 p-4 rounded-xl">
-            <input type="range" min="1" max="10" value="${val || 5}" name="${q.id}" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600" oninput="this.nextElementSibling.textContent = this.value">
-            <span class="ml-4 text-xl font-bold text-indigo-600 w-8 text-center">${val || 5}</span>
-          </div>
-          <div class="flex justify-between text-xs text-gray-400 px-1">
-            <span>1 (Poor)</span>
-            <span>10 (Excellent)</span>
-          </div>
-        `;
-                } else {
-                    inputHtml = `
-          <textarea name="${q.id}" rows="3" class="w-full border-gray-300 rounded-xl shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-4" placeholder="Your feedback..." ${q.required ? 'required' : ''}>${val}</textarea>
-        `;
-                }
-
-                div.innerHTML = `
-        <label class="block text-lg font-medium text-gray-700">
-          ${q.text} ${q.required ? '<span class="text-red-500">*</span>' : ''}
-        </label>
-        ${inputHtml}
-      `;
-                form.appendChild(div);
-            });
-
-            const submitBtn = document.createElement('button');
-            submitBtn.type = 'submit';
-            submitBtn.className = "w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition transform hover:-translate-y-1";
-            submitBtn.textContent = "Submit Review";
-            form.appendChild(submitBtn);
-
-            ui.showView('survey-form-view');
-        },
-
-        submitSurvey: function (e) {
-            e.preventDefault();
-
-            const form = e.target;
-            console.log("Submitting survey. Checking validity...");
-
-            if (!form.checkValidity()) {
-                console.log("Form checkValidity() failed.");
-                form.reportValidity();
-                return;
-            }
-
-            const formData = new FormData(form);
-            const answers = [];
-
-            for (let [key, value] of formData.entries()) {
-                // Explicitly find the element to check properties
-                const input = form.querySelector(`[name="${key}"]`);
-                console.log(`Field ${key}: value='${value}', required=${input ? input.required : 'N/A'}`);
-
-                // Extra check for required text fields being just whitespace
-                if (input && input.required && !value.trim()) {
-                    console.log(`Validation failed for ${key}: Required but empty/whitespace.`);
-                    ui.showToast("Please fill out all required fields.", 'error');
-                    input.focus();
-                    return;
-                }
-                answers.push({ questionId: key, value: value });
-            }
-
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(() => {
-                    // Refresh data
-                    this.loadDashboard(); // Will hide loading
-                    ui.showView('student-view');
-                    ui.showToast("Review submitted successfully!", 'success');
-                })
-                .withFailureHandler(app.onError)
-                .submitReview(this.currentTargetGroup, answers);
-        },
-
-        viewMyFeedback: function () {
-            if (!app.state.config.showFeedback) {
-                ui.showToast("Feedback is not yet visible.", 'info');
-                return;
-            }
-
-            ui.showLoading();
-            google.script.run
-                .withSuccessHandler(this.renderFeedback)
-                .withFailureHandler(app.onError)
-                .getMyGroupFeedback();
-        },
-
-        renderFeedback: function (data) {
-            const questions = data.questions;
-            const feedback = data.feedback;
-
-            // 1. Prepare Radar Data
-            const scaleQuestions = questions.filter(q => q.type === 'SCALE_1_10');
-            const labels = scaleQuestions.map(q => q.text.length > 20 ? q.text.substring(0, 20) + '...' : q.text);
-
-            // Calculate averages
-            const averages = scaleQuestions.map(q => {
-                const qFeedback = feedback.filter(f => f.questionId === q.id);
-                if (qFeedback.length === 0) return 0;
-                const sum = qFeedback.reduce((acc, curr) => acc + parseInt(curr.value), 0);
-                return (sum / qFeedback.length).toFixed(1);
-            });
-
-            // Render Chart
-            const ctx = document.getElementById('radarChart').getContext('2d');
-            if (window.myRadarChart) window.myRadarChart.destroy();
-
-            window.myRadarChart = new Chart(ctx, {
-                type: 'radar',
-                data: {
-                    labels: labels,
-                    datasets: [{
-                        label: 'Average Score',
-                        data: averages,
-                        fill: true,
-                        backgroundColor: 'rgba(99, 102, 241, 0.2)',
-                        borderColor: 'rgb(99, 102, 241)',
-                        pointBackgroundColor: 'rgb(99, 102, 241)',
-                        pointBorderColor: '#fff',
-                        pointHoverBackgroundColor: '#fff',
-                        pointHoverBorderColor: 'rgb(99, 102, 241)'
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    elements: { line: { borderWidth: 3 } },
-                    scales: {
-                        r: {
-                            angleLines: { display: true, color: 'rgba(0,0,0,0.1)' },
-                            suggestedMin: 0,
-                            suggestedMax: 10,
-                            ticks: {
-                                stepSize: 2,
-                                font: { size: 12 },
-                                backdropColor: 'transparent'
-                            },
-                            pointLabels: {
-                                font: { size: 14, weight: 'bold' },
-                                color: '#374151'
-                            },
-                            grid: {
-                                color: 'rgba(0,0,0,0.1)'
-                            }
-                        }
-                    }
-                }
-            });
-
-            // 2. Render Text Feedback
-            const textContainer = document.getElementById('text-feedback-container');
-            textContainer.innerHTML = '';
-
-            const textQuestions = questions.filter(q => q.type === 'TEXT');
-            textQuestions.forEach(q => {
-                const qFeedback = feedback.filter(f => f.questionId === q.id);
-                if (qFeedback.length === 0) return;
-
-                const div = document.createElement('div');
-                div.className = "bg-gray-50 p-6 rounded-xl";
-                div.innerHTML = `<h3 class="font-bold text-gray-800 mb-4">${q.text}</h3>`;
-
-                const ul = document.createElement('ul');
-                ul.className = "space-y-3";
-                qFeedback.forEach(f => {
-                    if (!f.value.trim()) return;
-                    const li = document.createElement('li');
-
-                    const isTeacher = f.isTeacher && app.state.config.highlightTeacherFeedback;
-                    const styleClass = isTeacher
-                        ? "bg-purple-50 border-purple-200 text-purple-800 border-l-4"
-                        : "bg-white border-gray-200 text-gray-600";
-
-                    li.className = `p-3 rounded-lg border italic ${styleClass}`;
-                    li.innerHTML = `${isTeacher ? '<span class="text-xs font-bold not-italic block mb-1 text-purple-600">Teacher Feedback:</span>' : ''}"${f.value}"`;
-                    ul.appendChild(li);
-                });
-
-                div.appendChild(ul);
-                textContainer.appendChild(div);
-            });
-
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (data) {
+            document.getElementById('student-feedback-subtitle').textContent = 'Resultados agregados para el grupo ' + (data.group || '');
+            renderFeedbackPanel('student-radar-container', 'student-score-summary', 'text-feedback-container', data);
             ui.hideLoading();
             ui.showView('feedback-results-view');
-        },
+          })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiGetMyGroupFeedback();
+      },
 
-        backToDashboard: function () {
-            ui.showView('student-view');
-        }
+      backToDashboard: function () {
+        ui.showView('student-view');
+      }
     };
 
-    // Start
-    window.onload = () => app.init();
+    // Enlace de eventos sin interpolación inline
+    function bindEvents() {
+      document.getElementById('btn-refresh-app').addEventListener('click', function () { app.init(); });
+      document.getElementById('btn-retry-init').addEventListener('click', function () { app.init(); });
+
+      // Docente: controles y pestañas
+      document.getElementById('btn-save-config').addEventListener('click', function () { teacher.saveConfig(); });
+      document.querySelectorAll('.teacher-tab-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () { teacher.switchTab(btn.dataset.tab); });
+      });
+
+      // Docente: seguimiento
+      document.getElementById('filter-target-group').addEventListener('change', function () { teacher.renderResponseFeed(true); });
+      document.getElementById('filter-reviewer').addEventListener('change', function () { teacher.renderResponseFeed(true); });
+      document.getElementById('rows-per-page').addEventListener('change', function () { teacher.renderResponseFeed(true); });
+      document.getElementById('btn-toggle-name').addEventListener('click', function () { teacher.toggleNameDisplay(); });
+      document.getElementById('btn-sort-order').addEventListener('click', function () { teacher.toggleSortOrder(); });
+      document.getElementById('btn-prev-page').addEventListener('click', function () { teacher.changePage(-1); });
+      document.getElementById('btn-next-page').addEventListener('click', function () { teacher.changePage(1); });
+
+      // Docente: participación
+      document.getElementById('btn-toggle-teachers').addEventListener('click', function () { teacher.toggleParticipationTeachers(); });
+      document.getElementById('btn-export-csv').addEventListener('click', function () { teacher.exportParticipationCSV(); });
+
+      // Docente: diseño preguntas (delegado)
+      document.getElementById('questions-container').addEventListener('click', function (e) {
+        const btn = e.target.closest('button[data-q-action]');
+        if (!btn) return;
+        const card = btn.closest('.question-card');
+        if (!card) return;
+        const act = btn.dataset.qAction;
+        if (act === 'up') teacher.moveQuestion(card, -1);
+        else if (act === 'down') teacher.moveQuestion(card, 1);
+        else if (act === 'delete') card.remove();
+      });
+      document.getElementById('btn-add-question').addEventListener('click', function () { teacher.addQuestion(); });
+      document.getElementById('btn-save-questions').addEventListener('click', function () { teacher.saveQuestions(); });
+
+      // Docente: grupos (delegado leyendo código actual)
+      document.getElementById('groups-container').addEventListener('click', function (e) {
+        const btn = e.target.closest('button[data-g-action]');
+        if (!btn) return;
+        const card = btn.closest('.group-card');
+        if (!card) return;
+        const act = btn.dataset.gAction;
+        if (act === 'remove') {
+          card.remove();
+          return;
+        }
+        const liveCode = card.querySelector('.g-code').value.trim();
+        const savedCode = card.dataset.savedCode || '';
+        if (!liveCode) {
+          ui.showToast('Introduce un código y guarda los grupos antes de continuar.', 'error');
+          return;
+        }
+        if (liveCode !== savedCode) {
+          ui.showToast('Guarda primero los cambios en los grupos para usar el código actualizado.', 'info');
+          return;
+        }
+        if (act === 'evaluate') teacher.openFeedbackModal(liveCode);
+        else if (act === 'report') teacher.viewGroupReport(liveCode);
+      });
+      document.getElementById('btn-add-group').addEventListener('click', function () { teacher.addGroup(null, false); });
+      document.getElementById('btn-save-groups').addEventListener('click', function () { teacher.saveGroups(); });
+
+      // Docente: estudiantes
+      document.getElementById('students-table-body').addEventListener('click', function (e) {
+        const btn = e.target.closest('button[data-s-action="remove"]');
+        if (btn) btn.closest('tr').remove();
+      });
+      document.getElementById('btn-import-csv').addEventListener('click', function () { teacher.importCSV(); });
+      document.getElementById('btn-add-student').addEventListener('click', function () { teacher.addStudentRow(); });
+      document.getElementById('btn-save-students').addEventListener('click', function () { teacher.saveStudents(); });
+
+      // Docente: formulario evaluación
+      document.getElementById('teacher-survey-form').addEventListener('submit', function (e) { teacher.submitFeedback(e); });
+
+      // Estudiante
+      document.getElementById('btn-open-feedback-selection').addEventListener('click', function () { student.openFeedbackSelection(); });
+      document.getElementById('btn-view-my-feedback').addEventListener('click', function () { student.viewMyFeedback(); });
+      document.querySelectorAll('.btn-back-student').forEach(function (btn) {
+        btn.addEventListener('click', function () { student.backToDashboard(); });
+      });
+      document.getElementById('group-list').addEventListener('click', function (e) {
+        const card = e.target.closest('.group-pick-card');
+        if (card && card.dataset.targetCode) {
+          student.startSurvey(card.dataset.targetCode);
+        }
+      });
+      document.getElementById('survey-form').addEventListener('submit', function (e) { student.submitSurvey(e); });
+
+      // Modales: cierre con botón, backdrop y Escape
+      document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
+        btn.addEventListener('click', function () { ui.closeModal(btn.dataset.closeModal); });
+      });
+      document.querySelectorAll('.modal-backdrop').forEach(function (backdrop) {
+        backdrop.addEventListener('click', function (e) {
+          if (e.target === backdrop) ui.closeModal(backdrop.id);
+        });
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && ui.activeModalId) {
+          ui.closeModal(ui.activeModalId);
+        }
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', function () {
+      bindEvents();
+      app.init();
+    });
+  })();
 </script>

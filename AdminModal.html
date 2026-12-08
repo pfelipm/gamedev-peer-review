@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include_('DialogStyles'); ?>
+</head>
+<body>
+  <div class="dlg-shell">
+    <header class="dlg-header">
+      <div>
+        <h1 class="dlg-title">Panel de administración</h1>
+        <p class="dlg-subtitle">Estructura de hojas, caché y acceso a la WebApp</p>
+      </div>
+      <button type="button" class="dlg-close" aria-label="Cerrar diálogo" onclick="google.script.host.close()">✕</button>
+    </header>
+
+    <main class="dlg-body" id="dlg-main" aria-busy="true">
+      <progress id="dlg-progress" class="dlg-progress" aria-label="Cargando estado"></progress>
+      <div id="dlg-status" class="dlg-status" role="status" aria-live="polite"></div>
+
+      <section class="dlg-card">
+        <h2>Estado del libro</h2>
+        <div id="dlg-sheets" class="dlg-sheet-list"></div>
+      </section>
+
+      <form id="dlg-form" class="dlg-card">
+        <h2>Mantenimiento, branding y listas de acceso</h2>
+
+        <label class="dlg-check">
+          <input type="checkbox" id="cfg-maintenance">
+          <span>Activar modo mantenimiento (bloquea alumnado)</span>
+        </label>
+
+        <div class="dlg-field">
+          <label for="cfg-maint-msg">Mensaje de mantenimiento</label>
+          <input type="text" id="cfg-maint-msg" maxlength="500">
+        </div>
+
+        <div class="dlg-grid">
+          <div class="dlg-field">
+            <label for="cfg-title">Título de la WebApp</label>
+            <input type="text" id="cfg-title" maxlength="80">
+          </div>
+          <div class="dlg-field">
+            <label for="cfg-color">Color principal (#RRGGBB)</label>
+            <input type="text" id="cfg-color" maxlength="7" placeholder="#4f46e5">
+          </div>
+        </div>
+
+        <div class="dlg-field">
+          <label for="cfg-subtitle">Subtítulo</label>
+          <input type="text" id="cfg-subtitle" maxlength="140">
+        </div>
+
+        <div class="dlg-field">
+          <label for="cfg-privacy">Enlace de privacidad (opcional, https://)</label>
+          <input type="url" id="cfg-privacy" placeholder="https://...">
+        </div>
+
+        <div class="dlg-grid">
+          <div class="dlg-field">
+            <label for="cfg-domains">Dominios permitidos (separados por coma)</label>
+            <input type="text" id="cfg-domains" placeholder="uji.es">
+          </div>
+          <div class="dlg-field">
+            <label for="cfg-blacklist">Lista negra (correos bloqueados)</label>
+            <input type="text" id="cfg-blacklist" placeholder="usuario@dominio.com">
+          </div>
+        </div>
+      </form>
+    </main>
+
+    <footer class="dlg-footer">
+      <div class="dlg-actions">
+        <button type="button" class="dlg-btn" id="btn-repair">Reparar hojas</button>
+        <button type="button" class="dlg-btn" id="btn-cache">Limpiar caché</button>
+      </div>
+      <div class="dlg-actions">
+        <button type="button" class="dlg-btn" onclick="google.script.host.close()">Cerrar</button>
+        <button type="submit" form="dlg-form" class="dlg-btn dlg-btn-primary" id="btn-save">Guardar ajustes</button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const DIALOG_TOKEN = <?!= JSON.stringify(String(dialogToken || '')) ?>;
+
+    function escapeHtml(value) {
+      return String(value === null || value === undefined ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function setBusy(busy) {
+      const main = document.getElementById('dlg-main');
+      const bar = document.getElementById('dlg-progress');
+      main.setAttribute('aria-busy', busy ? 'true' : 'false');
+      bar.classList.toggle('hidden', !busy);
+      ['btn-repair', 'btn-cache', 'btn-save'].forEach(function (id) {
+        document.getElementById(id).disabled = busy;
+      });
+    }
+
+    function showStatus(msg, isError) {
+      const el = document.getElementById('dlg-status');
+      el.textContent = msg;
+      el.className = 'dlg-status is-visible ' + (isError ? 'is-error' : 'is-success');
+    }
+
+    function renderSummary(summary) {
+      const container = document.getElementById('dlg-sheets');
+      const sheets = (summary && summary.sheets) || [];
+      container.innerHTML = sheets.map(function (s) {
+        const badge = s.exists ? (s.rows + ' filas') : 'Pendiente';
+        return '<div class="dlg-sheet-item"><span>' + escapeHtml(s.name) + '</span><strong>' + escapeHtml(badge) + '</strong></div>';
+      }).join('');
+
+      const cfg = (summary && summary.config) || {};
+      document.getElementById('cfg-maintenance').checked = Boolean(cfg.maintenanceMode);
+      document.getElementById('cfg-maint-msg').value = cfg.maintenanceMessage || '';
+      document.getElementById('cfg-title').value = cfg.appTitle || '';
+      document.getElementById('cfg-subtitle').value = cfg.appSubtitle || '';
+      document.getElementById('cfg-color').value = cfg.primaryColor || '#4f46e5';
+      document.getElementById('cfg-privacy').value = cfg.privacyUrl || '';
+      document.getElementById('cfg-domains').value = cfg.allowedDomains || '';
+      document.getElementById('cfg-blacklist').value = cfg.blacklist || '';
+    }
+
+    function loadStatus() {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (summary) {
+          setBusy(false);
+          renderSummary(summary);
+        })
+        .withFailureHandler(function (err) {
+          setBusy(false);
+          showStatus('Error al cargar estado: ' + (err && err.message ? err.message : err), true);
+        })
+        .apiAdminGetStatus(DIALOG_TOKEN);
+    }
+
+    document.getElementById('btn-repair').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          if (res && res.summary) renderSummary(res.summary);
+          showStatus('Estructura de hojas y validaciones verificada correctamente.', false);
+        })
+        .withFailureHandler(function (err) {
+          setBusy(false);
+          showStatus('Error al reparar hojas: ' + (err && err.message ? err.message : err), true);
+        })
+        .apiAdminRepairSheets(DIALOG_TOKEN);
+    });
+
+    document.getElementById('btn-cache').addEventListener('click', function () {
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function () {
+          setBusy(false);
+          showStatus('Caché de ajustes limpiada.', false);
+        })
+        .withFailureHandler(function (err) {
+          setBusy(false);
+          showStatus('Error al limpiar caché: ' + (err && err.message ? err.message : err), true);
+        })
+        .apiAdminClearCache(DIALOG_TOKEN);
+    });
+
+    document.getElementById('dlg-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const payload = {
+        maintenanceMode: document.getElementById('cfg-maintenance').checked,
+        maintenanceMessage: document.getElementById('cfg-maint-msg').value,
+        appTitle: document.getElementById('cfg-title').value,
+        appSubtitle: document.getElementById('cfg-subtitle').value,
+        primaryColor: document.getElementById('cfg-color').value,
+        privacyUrl: document.getElementById('cfg-privacy').value,
+        allowedDomains: document.getElementById('cfg-domains').value,
+        blacklist: document.getElementById('cfg-blacklist').value
+      };
+
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          if (res && res.config) {
+            renderSummary({ sheets: [], config: res.config });
+            loadStatus();
+          }
+          showStatus('Ajustes guardados y caché actualizada.', false);
+        })
+        .withFailureHandler(function (err) {
+          setBusy(false);
+          showStatus('No se pudieron guardar los ajustes: ' + (err && err.message ? err.message : err), true);
+        })
+        .apiAdminSaveMaintenance(DIALOG_TOKEN, payload);
+    });
+
+    window.addEventListener('DOMContentLoaded', loadStatus);
+  </script>
+</body>
+</html>
