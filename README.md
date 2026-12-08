@@ -213,7 +213,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 6. Copia la URL `/exec` generada, abre **🎮 Peer Review → 🚀 Configurar URL de WebApp** y guárdala para habilitar **🌐 Abrir / Proyectar WebApp** (con código QR SVG y modo proyector `?qr=1` a pantalla completa).
 
 ### Opción B: Despliegue mediante `clasp`
-1. Instala y autentica `clasp` en local (`clasp login`).
+1. Clona este repositorio en tu equipo, instala y autentica `clasp` en local (`clasp login`).
 2. Copia [`.clasp.json.example`](.clasp.json.example) como `.clasp.json` (ignorado por `.gitignore`, al igual que cualquier variante `.clasp.*.json` para separar entornos `dev`/plantilla) e introduce tu `scriptId`.
 3. Ejecuta las pruebas locales y sube únicamente los archivos permitidos por `.claspignore`:
    ```bash
@@ -223,7 +223,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 4. Recarga la hoja de cálculo, ejecuta **Inicializar / Reparar hojas**, publica la WebApp desde el editor de Apps Script y registra su URL en **🚀 Configurar URL de WebApp**.
 
 ### Opción C: Despliegue desde GitHub con *Google Apps Script GitHub Assistant*
-1. Haz *fork* (o clona en tu cuenta de GitHub) este repositorio.
+1. Haz *fork* de este repositorio en tu cuenta de GitHub (o impórtalo si prefieres mantener una copia privada).
 2. Instala en Chrome/Chromium la extensión [Google Apps Script GitHub Assistant](https://github.com/leonhartX/gas-github) y autentícala con tu cuenta de GitHub.
 3. Crea una nueva hoja de cálculo en Google Sheets, abre **Extensiones → Apps Script** y activa **Mostrar el archivo de manifiesto "appsscript.json" en el editor** en **Configuración del proyecto**.
 4. En el editor de Apps Script, selecciona tu repositorio y rama desde la barra de la extensión y haz **Pull** importando únicamente los archivos de la aplicación (`appsscript.json`, `Config.gs`, `Model.gs`, `Code.gs` y los archivos `.html`, omitiendo `README.md`, `assets/` y `tests/`).
