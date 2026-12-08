@@ -82,9 +82,13 @@
                 <input type="checkbox" id="toggle-show-feedback">
                 <span>Mostrar feedback al alumnado</span>
               </label>
-              <label class="toggle-label">
-                <input type="checkbox" id="toggle-allow-self-eval">
-                <span>Permitir autoevaluación</span>
+              <label class="toggle-label control-select-label" for="select-self-eval-mode">
+                <span>Autoevaluación:</span>
+                <select id="select-self-eval-mode" class="select select-compact" aria-label="Modo de autoevaluación">
+                  <option value="DISABLED">Desactivada</option>
+                  <option value="OPTIONAL">Opcional</option>
+                  <option value="REQUIRED">Obligatoria</option>
+                </select>
               </label>
               <label class="toggle-label">
                 <input type="checkbox" id="toggle-highlight-teacher">
@@ -92,7 +96,7 @@
               </label>
               <label class="toggle-label">
                 <input type="checkbox" id="toggle-show-class-average">
-                <span>Mostrar media global de todos los grupos</span>
+                <span>Mostrar media global al alumnado</span>
               </label>
             </div>
             <div class="row-wrap">
@@ -171,6 +175,7 @@
                 <p style="margin:4px 0 0;font-size:13px;color:var(--text-muted);">
                   <strong style="color:var(--success);">✓</strong> Enviado ·
                   <strong style="color:var(--danger);">✕</strong> Pendiente ·
+                  <strong style="color:var(--text-muted);">—</strong> Opcional (grupo propio) ·
                   <strong>N/A</strong> Autoevaluación desactivada
                 </p>
               </div>
@@ -289,6 +294,10 @@
           <div id="student-done-section" class="stack-sm hidden">
             <p class="field-label" style="margin:0;">Evaluados (<span id="student-done-count">0</span>)</p>
             <div id="student-done-chips" class="chip-list"></div>
+          </div>
+          <div id="student-optional-section" class="stack-sm hidden">
+            <p class="field-label" style="margin:0;">Autoevaluación (opcional)</p>
+            <div id="student-optional-chips" class="chip-list"></div>
           </div>
         </section>
 

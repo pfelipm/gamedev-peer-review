@@ -349,23 +349,19 @@ function apiSaveStudents(students) {
  * API WebApp (Docente): obtiene el informe de un grupo específico.
  */
 function apiGetGroupReport(groupCode) {
-  const ctx = requireTeacherAccess_('apiGetGroupReport', false);
+  requireTeacherAccess_('apiGetGroupReport', false);
   const cleanCode = normalizeText_(groupCode, 40);
   if (!cleanCode) {
     throw new Error('Código de grupo obligatorio.');
   }
   const questions = Model_.getQuestions_();
-  const showClassAverage = Boolean(ctx.config.showClassAverage);
-  const payload = {
+  return {
     groupCode: cleanCode,
     questions: questions,
     feedback: Model_.getResponsesForGroup_(cleanCode, true, false),
-    showClassAverage: showClassAverage
+    showClassAverage: true,
+    classAverages: Model_.getGlobalScaleAverages_(questions)
   };
-  if (showClassAverage) {
-    payload.classAverages = Model_.getGlobalScaleAverages_(questions);
-  }
-  return payload;
 }
 
 /**

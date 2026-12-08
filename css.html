@@ -1030,6 +1030,17 @@
     cursor: pointer;
   }
 
+  .control-select-label {
+    gap: 8px;
+  }
+
+  .select-compact {
+    width: auto;
+    min-height: 36px;
+    padding: 5px 10px;
+    font-size: 13px;
+  }
+
   .tabs-bar {
     display: flex;
     gap: 4px;
@@ -1130,6 +1141,11 @@
   .matrix-na {
     background: #f8fafc;
     color: #94a3b8;
+  }
+
+  .matrix-opt {
+    background: #f8fafc;
+    color: #64748b;
   }
 
   .matrix-miss {
@@ -1476,6 +1492,12 @@
     background: var(--success-bg);
     border-color: #86efac;
     color: var(--success-fg);
+  }
+
+  .project-chip.is-optional {
+    background: var(--surface-muted);
+    border-color: #cbd5e1;
+    color: var(--text-muted);
   }
 
   .project-chip:disabled {

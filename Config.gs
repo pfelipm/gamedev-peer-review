@@ -33,6 +33,7 @@ const DEFAULT_CONFIG_ = Object.freeze({
   surveyActive: false,
   showFeedback: false,
   allowSelfEval: false,
+  requireSelfEval: false,
   highlightTeacherFeedback: false,
   showClassAverage: false,
   maintenanceMode: false,
@@ -49,6 +50,7 @@ const TEACHER_EDITABLE_CONFIG_KEYS_ = Object.freeze([
   'surveyActive',
   'showFeedback',
   'allowSelfEval',
+  'requireSelfEval',
   'highlightTeacherFeedback',
   'showClassAverage'
 ]);
@@ -68,6 +70,7 @@ const BOOLEAN_CONFIG_KEYS_ = Object.freeze([
   'surveyActive',
   'showFeedback',
   'allowSelfEval',
+  'requireSelfEval',
   'highlightTeacherFeedback',
   'showClassAverage',
   'maintenanceMode'
@@ -265,6 +268,9 @@ function normalizeConfigObject_(rawMap) {
   cfg.surveyActive = parseBool_(src.surveyActive, DEFAULT_CONFIG_.surveyActive);
   cfg.showFeedback = parseBool_(src.showFeedback, DEFAULT_CONFIG_.showFeedback);
   cfg.allowSelfEval = parseBool_(src.allowSelfEval, DEFAULT_CONFIG_.allowSelfEval);
+  cfg.requireSelfEval = cfg.allowSelfEval
+    ? parseBool_(src.requireSelfEval, DEFAULT_CONFIG_.requireSelfEval)
+    : false;
   cfg.highlightTeacherFeedback = parseBool_(src.highlightTeacherFeedback, DEFAULT_CONFIG_.highlightTeacherFeedback);
   cfg.showClassAverage = parseBool_(src.showClassAverage, DEFAULT_CONFIG_.showClassAverage);
   cfg.maintenanceMode = parseBool_(src.maintenanceMode, DEFAULT_CONFIG_.maintenanceMode);
@@ -314,6 +320,7 @@ function getStudentSettings_(config) {
     surveyActive: Boolean(cfg.surveyActive),
     showFeedback: Boolean(cfg.showFeedback),
     allowSelfEval: Boolean(cfg.allowSelfEval),
+    requireSelfEval: Boolean(cfg.allowSelfEval && cfg.requireSelfEval),
     highlightTeacherFeedback: Boolean(cfg.highlightTeacherFeedback),
     showClassAverage: Boolean(cfg.showClassAverage)
   };
@@ -332,6 +339,7 @@ function getTeacherSettings_(config) {
     surveyActive: Boolean(cfg.surveyActive),
     showFeedback: Boolean(cfg.showFeedback),
     allowSelfEval: Boolean(cfg.allowSelfEval),
+    requireSelfEval: Boolean(cfg.allowSelfEval && cfg.requireSelfEval),
     highlightTeacherFeedback: Boolean(cfg.highlightTeacherFeedback),
     showClassAverage: Boolean(cfg.showClassAverage),
     maintenanceMode: Boolean(cfg.maintenanceMode),

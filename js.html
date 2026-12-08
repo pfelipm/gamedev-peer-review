@@ -294,6 +294,7 @@
         });
         const responses = Array.isArray(o.responses) ? o.responses : [];
         const allowSelfEval = Boolean(o.allowSelfEval);
+        const requireSelfEval = allowSelfEval && Boolean(o.requireSelfEval);
         const showTeachers = Boolean(o.showTeachers);
         const searchNorm = PeerReviewUtils.normalizeSearchText(o.searchQuery || '');
         const filterGroup = String(o.filterGroup || 'ALL');
@@ -318,15 +319,17 @@
             const gCode = String(g.code || '');
             const isOwnGroup = !isTeacher && Boolean(groupStr) && groupStr === gCode;
             const isNA = isOwnGroup && !allowSelfEval;
+            const isOptional = isOwnGroup && allowSelfEval && !requireSelfEval;
             const hasResp = responseSet.has(cleanEmail + '|' + gCode);
-            if (!isNA) {
+            if (!isNA && !isOptional) {
               expected++;
               if (hasResp) completed++;
             }
             return {
               groupCode: gCode,
               hasResp: hasResp,
-              isNA: isNA
+              isNA: isNA,
+              isOptional: isOptional
             };
           });
 
@@ -437,7 +440,7 @@
         };
       },
 
-      partitionStudentProjects: function (targetGroups, groups, myResponses) {
+      partitionStudentProjects: function (targetGroups, groups, myResponses, opts) {
         const reviewedSet = new Set();
         (myResponses || []).forEach(function (r) {
           if (r && r.targetGroup) reviewedSet.add(String(r.targetGroup));
@@ -450,24 +453,32 @@
           }
         });
 
+        const ownGroupCode = opts && opts.ownGroup ? String(opts.ownGroup) : '';
+        const ownIsOptional = Boolean(ownGroupCode && !(opts && opts.requireSelfEval));
+
         const pending = [];
         const done = [];
+        const optional = [];
         (targetGroups || []).forEach(function (rawCode) {
           const code = String(rawCode);
           const g = groupMap[code] || { code: code, name: code, gameTitle: '', image: '' };
+          const isOptional = ownIsOptional && code === ownGroupCode;
           const item = {
             code: code,
             name: String(g.name || ''),
             gameTitle: String(g.gameTitle || ''),
             image: String(g.image || ''),
-            reviewed: reviewedSet.has(code)
+            reviewed: reviewedSet.has(code),
+            optional: isOptional
           };
-          if (item.reviewed) done.push(item);
+          if (isOptional) optional.push(item);
+          else if (item.reviewed) done.push(item);
           else pending.push(item);
         });
 
         pending.sort(function (a, b) { return a.code.localeCompare(b.code); });
         done.sort(function (a, b) { return a.code.localeCompare(b.code); });
+        optional.sort(function (a, b) { return a.code.localeCompare(b.code); });
 
         const totalCount = pending.length + done.length;
         const doneCount = done.length;
@@ -476,7 +487,8 @@
         return {
           pending: pending,
           done: done,
-          ordered: pending.concat(done),
+          optional: optional,
+          ordered: pending.concat(optional, done),
           doneCount: doneCount,
           totalCount: totalCount,
           pct: pct,
@@ -1067,7 +1079,9 @@
           const cfg = app.state.config;
           document.getElementById('toggle-survey-active').checked = Boolean(cfg.surveyActive);
           document.getElementById('toggle-show-feedback').checked = Boolean(cfg.showFeedback);
-          document.getElementById('toggle-allow-self-eval').checked = Boolean(cfg.allowSelfEval);
+          document.getElementById('select-self-eval-mode').value = !cfg.allowSelfEval
+            ? 'DISABLED'
+            : (cfg.requireSelfEval ? 'REQUIRED' : 'OPTIONAL');
           document.getElementById('toggle-highlight-teacher').checked = Boolean(cfg.highlightTeacherFeedback);
           document.getElementById('toggle-show-class-average').checked = Boolean(cfg.showClassAverage);
 
@@ -1156,10 +1170,12 @@
       },
 
       saveConfig: function () {
+        const selfEvalMode = document.getElementById('select-self-eval-mode').value;
         const newConfig = {
           surveyActive: document.getElementById('toggle-survey-active').checked,
           showFeedback: document.getElementById('toggle-show-feedback').checked,
-          allowSelfEval: document.getElementById('toggle-allow-self-eval').checked,
+          allowSelfEval: selfEvalMode !== 'DISABLED',
+          requireSelfEval: selfEvalMode === 'REQUIRED',
           highlightTeacherFeedback: document.getElementById('toggle-highlight-teacher').checked,
           showClassAverage: document.getElementById('toggle-show-class-average').checked
         };
@@ -1757,6 +1773,7 @@
           groups: app.state.groups || [],
           responses: app.state.responses || [],
           allowSelfEval: Boolean(app.state.config.allowSelfEval),
+          requireSelfEval: Boolean(app.state.config.requireSelfEval),
           showTeachers: Boolean(app.state.pagination.showTeachers),
           searchQuery: part.searchQuery,
           filterGroup: part.filterGroup,
@@ -1847,7 +1864,12 @@
 
           row.cells.forEach(function (cell) {
             if (cell.hasResp) {
-              cellsHtml += '<td class="matrix-cell matrix-ok" title="Enviado">✓</td>';
+              const title = cell.isOptional
+                ? 'Enviado (autoevaluación opcional)'
+                : (cell.isNA ? 'Enviado (autoevaluación previa)' : 'Enviado');
+              cellsHtml += '<td class="matrix-cell matrix-ok" title="' + title + '">✓</td>';
+            } else if (cell.isOptional) {
+              cellsHtml += '<td class="matrix-cell matrix-opt" title="Autoevaluación opcional">—</td>';
             } else if (cell.isNA) {
               cellsHtml += '<td class="matrix-cell matrix-na" title="Autoevaluación desactivada">N/A</td>';
             } else {
@@ -1912,6 +1934,7 @@
           const out = [row.name, row.email, row.group || '', row.completed + '/' + row.expected];
           row.cells.forEach(function (cell) {
             if (cell.hasResp) out.push('1');
+            else if (cell.isOptional) out.push('OPC');
             else if (cell.isNA) out.push('N/A');
             else out.push('0');
           });
@@ -1969,9 +1992,17 @@
           : (app.state.studentData.group || 'Sin grupo');
         document.getElementById('student-group').textContent = 'Tu equipo: ' + groupLabel;
 
-        const reviewedSet = new Set(app.state.myResponses.map(function (r) { return String(r.targetGroup); }));
-        const doneCount = app.state.targetGroups.filter(function (code) { return reviewedSet.has(String(code)); }).length;
-        document.getElementById('student-progress').textContent = doneCount + ' de ' + app.state.targetGroups.length + ' proyectos evaluados';
+        const partSummary = PeerReviewUtils.partitionStudentProjects(
+          app.state.targetGroups,
+          app.state.groups,
+          app.state.myResponses,
+          {
+            ownGroup: app.state.studentData && app.state.studentData.group,
+            requireSelfEval: Boolean(app.state.config.requireSelfEval)
+          }
+        );
+        document.getElementById('student-progress').textContent =
+          partSummary.doneCount + ' de ' + partSummary.totalCount + ' proyectos evaluados';
 
         this.renderProgressCard();
 
@@ -2002,7 +2033,11 @@
         const part = PeerReviewUtils.partitionStudentProjects(
           app.state.targetGroups,
           app.state.groups,
-          app.state.myResponses
+          app.state.myResponses,
+          {
+            ownGroup: app.state.studentData && app.state.studentData.group,
+            requireSelfEval: Boolean(app.state.config.requireSelfEval)
+          }
         );
         const surveyOpen = Boolean(app.state.config.surveyActive);
 
@@ -2016,11 +2051,11 @@
         const buildChip = function (item) {
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = 'project-chip ' + (item.reviewed ? 'is-done' : 'is-pending');
+          btn.className = 'project-chip ' + (item.reviewed ? 'is-done' : (item.optional ? 'is-optional' : 'is-pending'));
           btn.dataset.targetCode = item.code;
           btn.disabled = !surveyOpen;
           const label = item.gameTitle ? (item.code + ' · ' + item.gameTitle) : item.code;
-          btn.textContent = (item.reviewed ? '✓ ' : '• ') + label;
+          btn.textContent = (item.reviewed ? '✓ ' : '• ') + label + (item.optional ? ' (opcional)' : '');
           btn.title = surveyOpen
             ? (item.reviewed ? 'Editar evaluación de ' + label : 'Evaluar ' + label)
             : 'La encuesta está cerrada actualmente';
@@ -2044,6 +2079,16 @@
         part.done.forEach(function (item) {
           doneChips.appendChild(buildChip(item));
         });
+
+        const optSection = document.getElementById('student-optional-section');
+        const optChips = document.getElementById('student-optional-chips');
+        if (optSection && optChips) {
+          optChips.innerHTML = '';
+          optSection.classList.toggle('hidden', part.optional.length === 0);
+          part.optional.forEach(function (item) {
+            optChips.appendChild(buildChip(item));
+          });
+        }
       },
 
       setGroupFilter: function (filterMode) {
@@ -2058,10 +2103,15 @@
         const part = PeerReviewUtils.partitionStudentProjects(
           app.state.targetGroups,
           app.state.groups,
-          app.state.myResponses
+          app.state.myResponses,
+          {
+            ownGroup: app.state.studentData && app.state.studentData.group,
+            requireSelfEval: Boolean(app.state.config.requireSelfEval)
+          }
         );
 
-        const counts = { ALL: part.totalCount, PENDING: part.pending.length, DONE: part.done.length };
+        const doneItems = part.done.concat(part.optional.filter(function (item) { return item.reviewed; }));
+        const counts = { ALL: part.ordered.length, PENDING: part.pending.length, DONE: doneItems.length };
         const labels = { ALL: 'Todos', PENDING: 'Pendientes', DONE: 'Evaluados' };
         document.querySelectorAll('#group-select-filters button[data-group-filter]').forEach(function (btn) {
           const mode = btn.dataset.groupFilter;
@@ -2069,14 +2119,14 @@
           btn.textContent = labels[mode] + ' (' + (counts[mode] || 0) + ')';
         });
 
-        if (part.totalCount === 0) {
+        if (part.ordered.length === 0) {
           list.innerHTML = '<p style="color:var(--text-muted);font-size:14px;">No hay proyectos disponibles para evaluar.</p>';
           return;
         }
 
         let items = part.ordered;
         if (this.groupFilter === 'PENDING') items = part.pending;
-        else if (this.groupFilter === 'DONE') items = part.done;
+        else if (this.groupFilter === 'DONE') items = doneItems;
 
         if (items.length === 0) {
           list.innerHTML = '<p style="color:var(--text-muted);font-size:14px;">' +
@@ -2091,6 +2141,12 @@
           btn.type = 'button';
           btn.className = 'group-pick-card' + (groupData.reviewed ? ' is-reviewed' : '');
           btn.dataset.targetCode = groupData.code;
+          const badgeClass = groupData.reviewed
+            ? 'pill-success'
+            : (groupData.optional ? 'pill-muted' : 'pill-warn');
+          const badgeText = groupData.reviewed
+            ? (groupData.optional ? '✓ Autoevaluado (editar)' : '✓ Evaluado (editar)')
+            : (groupData.optional ? 'Opcional (tu grupo)' : 'Pendiente');
           btn.innerHTML =
             (safeImg
               ? '<img class="group-pick-img" src="' + esc(safeImg) + '" alt="' + esc(groupData.gameTitle || groupData.name || groupData.code) + '" loading="lazy">'
@@ -2100,9 +2156,7 @@
               '<div class="group-pick-code">' + esc(groupData.code) + '</div>' +
               '<div class="group-pick-title">' + esc(groupData.gameTitle || 'Proyecto sin título') + '</div>' +
               '<p class="group-pick-name">' + esc(groupData.name || '') + '</p>' +
-              '<span class="pill ' + (groupData.reviewed ? 'pill-success' : 'pill-warn') + '" style="margin-top:8px;">' +
-                (groupData.reviewed ? '✓ Evaluado (editar)' : 'Pendiente') +
-              '</span>' +
+              '<span class="pill ' + badgeClass + '" style="margin-top:8px;">' + badgeText + '</span>' +
             '</div>';
 
           if (safeImg) {

@@ -326,6 +326,10 @@ const Model_ = {
         }
       });
 
+      if (sanitizedUpdates.allowSelfEval === 'FALSE' && keysWhitelist.indexOf('requireSelfEval') !== -1) {
+        sanitizedUpdates.requireSelfEval = 'FALSE';
+      }
+
       const updatedRows = [];
       const seenKeys = new Set();
       for (let i = 1; i < data.length; i++) {

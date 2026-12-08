@@ -770,7 +770,7 @@ function runVmSecurityAndRegressionSuite() {
   const fbVisible = gs.apiGetMyGroupFeedback();
   assert.ok(fbVisible.feedback.some(function (entry) { return entry.isTeacher === true; }));
 
-  // 7b. Media global no ponderada entre grupos (showClassAverage)
+  // 7b. Media global no ponderada entre grupos (docente siempre la ve; estudiante depende de showClassAverage)
   // Grupo 101 tiene 2 revisiones (Q1: 9 y 10 -> media 9.5; Q2: 8 y 10 -> media 9.0)
   // student2 (grupo 101) evalúa G01 con Q1=6, Q2=4 (media grupo G01 -> 6.0 y 4.0)
   // Media global no ponderada esperada: Q1 = (9.5 + 6.0) / 2 = 7.75 -> 7.8 (ponderada sería 8.3); Q2 = (9.0 + 4.0) / 2 = 6.5
@@ -779,6 +779,17 @@ function runVmSecurityAndRegressionSuite() {
     { questionId: 'Q2', value: '4' },
     { questionId: 'Q3', value: 'Buen prototipo' }
   ]);
+
+  // Con showClassAverage=false el docente SÍ recibe la media global, pero el alumnado NO
+  gs._state.activeEmail = 'teacher@uni.edu';
+  const teacherReportAlwaysAvg = gs.apiGetGroupReport('101');
+  assert.strictEqual(teacherReportAlwaysAvg.showClassAverage, true);
+  assert.strictEqual(teacherReportAlwaysAvg.classAverages.Q1.avg, 7.8);
+
+  gs._state.activeEmail = 'student2@uni.edu';
+  const studentStillHidden = gs.apiGetMyGroupFeedback();
+  assert.strictEqual(studentStillHidden.showClassAverage, false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(studentStillHidden, 'classAverages'), false);
 
   gs._state.activeEmail = 'teacher@uni.edu';
   gs.apiUpdateConfig({ showClassAverage: true });
@@ -791,10 +802,15 @@ function runVmSecurityAndRegressionSuite() {
   assert.strictEqual(fbWithAvg.classAverages.Q2.avg, 6.5);
   assert.strictEqual(fbWithAvg.classAverages.Q3, undefined);
 
+  // Invariante de autoevaluación: requireSelfEval no puede permanecer activo si allowSelfEval=false
   gs._state.activeEmail = 'teacher@uni.edu';
-  const reportWithAvg = gs.apiGetGroupReport('101');
-  assert.strictEqual(reportWithAvg.showClassAverage, true);
-  assert.strictEqual(reportWithAvg.classAverages.Q1.avg, 7.8);
+  const selfEvalDisabledRes = gs.apiUpdateConfig({ allowSelfEval: false, requireSelfEval: true });
+  assert.strictEqual(selfEvalDisabledRes.config.allowSelfEval, false);
+  assert.strictEqual(selfEvalDisabledRes.config.requireSelfEval, false);
+  const selfEvalReqRes = gs.apiUpdateConfig({ allowSelfEval: true, requireSelfEval: true });
+  assert.strictEqual(selfEvalReqRes.config.allowSelfEval, true);
+  assert.strictEqual(selfEvalReqRes.config.requireSelfEval, true);
+  gs.apiUpdateConfig({ allowSelfEval: false, requireSelfEval: false });
 
   // 8. LockService balanceado sin reentrancia
   const lockStats = gs.LockService && gs._state.getLockStats();
@@ -920,6 +936,40 @@ function runVmSecurityAndRegressionSuite() {
   const partSortGrp = utils.computeParticipationRows(Object.assign({}, partData, { showTeachers: false, sortBy: 'group', sortDir: 'desc' }));
   assert.strictEqual(partSortGrp.rows[0].group, 'G02');
 
+  // Comportamiento retroactivo de autoevaluación (Desactivada / Opcional / Obligatoria)
+  const partOpt = utils.computeParticipationRows(Object.assign({}, partData, {
+    showTeachers: false,
+    allowSelfEval: true,
+    requireSelfEval: false,
+    onlyIncomplete: true
+  }));
+  // Con opcional, Ana (2/2) sigue completa y no aparece en incompletos; solo Beto y Clara
+  assert.strictEqual(partOpt.rows.length, 2);
+  const partOptAll = utils.computeParticipationRows(Object.assign({}, partData, {
+    showTeachers: false,
+    allowSelfEval: true,
+    requireSelfEval: false,
+    searchQuery: 'ana'
+  }));
+  assert.strictEqual(partOptAll.rows[0].completed, 2);
+  assert.strictEqual(partOptAll.rows[0].expected, 2);
+  assert.strictEqual(partOptAll.rows[0].cells[0].isOptional, true);
+
+  const partReq = utils.computeParticipationRows(Object.assign({}, partData, {
+    showTeachers: false,
+    allowSelfEval: true,
+    requireSelfEval: true,
+    onlyIncomplete: true,
+    sortBy: 'reviewer',
+    sortDir: 'asc'
+  }));
+  // Con obligatoria, Ana (2/3) pasa a incompleta retroactivamente
+  assert.strictEqual(partReq.rows.length, 3);
+  assert.strictEqual(partReq.rows[0].email, 'ana@uni.edu');
+  assert.strictEqual(partReq.rows[0].completed, 2);
+  assert.strictEqual(partReq.rows[0].expected, 3);
+  assert.strictEqual(partReq.rows[0].isComplete, false);
+
   // Enlace Gmail CCO y truncado seguro cuando hay muchos destinatarios
   const gmShort = utils.buildGmailComposeUrl(['beto@uni.edu', 'clara@uni.edu', 'beto@uni.edu'], 'Playtesting UJI', 'https://script.google.com/macros/s/abc/exec');
   assert.ok(gmShort.url.startsWith('https://mail.google.com/mail/?view=cm&fs=1&bcc='), 'URL Gmail debe usar view=cm y bcc');
@@ -957,6 +1007,20 @@ function runVmSecurityAndRegressionSuite() {
   );
   assert.strictEqual(stAllDone.allDone, true);
   assert.strictEqual(stAllDone.pct, 100);
+
+  // Autoevaluación opcional: el grupo propio no bloquea el 100 % y va en optional
+  const stOptSelf = utils.partitionStudentProjects(
+    ['G01', 'G02', 'G03'],
+    [{ code: 'G01' }, { code: 'G02' }, { code: 'G03' }],
+    [{ targetGroup: 'G02' }, { targetGroup: 'G03' }],
+    { ownGroup: 'G01', requireSelfEval: false }
+  );
+  assert.strictEqual(stOptSelf.doneCount, 2);
+  assert.strictEqual(stOptSelf.totalCount, 2);
+  assert.strictEqual(stOptSelf.pct, 100);
+  assert.strictEqual(stOptSelf.allDone, true);
+  assert.strictEqual(stOptSelf.optional.length, 1);
+  assert.strictEqual(stOptSelf.optional[0].code, 'G01');
 
   // 11. Generador QR ISO/IEC 18004 sin dependencias (QrCodeScript.html)
   const qrHtml = readProjectFile('QrCodeScript.html');
