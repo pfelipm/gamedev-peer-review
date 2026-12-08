@@ -222,6 +222,13 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
    ```
 4. Recarga la hoja de cálculo, ejecuta **Inicializar / Reparar hojas**, publica la WebApp desde el editor de Apps Script y registra su URL en **🚀 Configurar URL de WebApp**.
 
+### Opción C: Despliegue desde GitHub con *Google Apps Script GitHub Assistant*
+1. Haz *fork* (o clona en tu cuenta de GitHub) este repositorio.
+2. Instala en Chrome/Chromium la extensión [Google Apps Script GitHub Assistant](https://github.com/leonhartX/gas-github) y autentícala con tu cuenta de GitHub.
+3. Crea una nueva hoja de cálculo en Google Sheets, abre **Extensiones → Apps Script** y activa **Mostrar el archivo de manifiesto "appsscript.json" en el editor** en **Configuración del proyecto**.
+4. En el editor de Apps Script, selecciona tu repositorio y rama desde la barra de la extensión y haz **Pull** importando únicamente los archivos de la aplicación (`appsscript.json`, `Config.gs`, `Model.gs`, `Code.gs` y los archivos `.html`, omitiendo `README.md`, `assets/` y `tests/`).
+5. Recarga la hoja de cálculo, ejecuta **🎮 Peer Review → Inicializar / Reparar hojas**, publica la WebApp (**Implementar → Nueva implementación → Aplicación web**, `USER_DEPLOYING` + `DOMAIN`) y registra la URL `/exec` en **🚀 Configurar URL de WebApp**.
+
 ---
 
 ## Verificación Local (Sin dependencias)
