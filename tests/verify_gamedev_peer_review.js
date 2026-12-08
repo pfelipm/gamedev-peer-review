@@ -887,6 +887,31 @@ function runVmSecurityAndRegressionSuite() {
   assert.strictEqual(gmLong.count, 80);
   assert.ok(!gmLong.url.includes('bcc='), 'Cuando supera el límite debe omitir bcc= de la URL');
 
+  // Particionado de proyectos del estudiante (pendientes primero + porcentaje)
+  const stPart = utils.partitionStudentProjects(
+    ['G02', 'G03', 'G01'],
+    [
+      { code: 'G01', name: 'Pueblo 1', gameTitle: 'Juego 1', image: '' },
+      { code: 'G02', name: 'Pueblo 2', gameTitle: 'Juego 2', image: '' },
+      { code: 'G03', name: 'Pueblo 3', gameTitle: 'Juego 3', image: '' }
+    ],
+    [{ targetGroup: 'G02', questionId: 'Q1', value: '8' }]
+  );
+  assert.strictEqual(stPart.doneCount, 1);
+  assert.strictEqual(stPart.totalCount, 3);
+  assert.strictEqual(stPart.pct, 33);
+  assert.strictEqual(stPart.allDone, false);
+  assert.strictEqual(stPart.pending.map(function (p) { return p.code; }).join(','), 'G01,G03');
+  assert.strictEqual(stPart.ordered.map(function (p) { return p.code; }).join(','), 'G01,G03,G02');
+
+  const stAllDone = utils.partitionStudentProjects(
+    ['G01', 'G02'],
+    [{ code: 'G01' }, { code: 'G02' }],
+    [{ targetGroup: 'G01' }, { targetGroup: 'G02' }]
+  );
+  assert.strictEqual(stAllDone.allDone, true);
+  assert.strictEqual(stAllDone.pct, 100);
+
   // 11. Generador QR ISO/IEC 18004 sin dependencias (QrCodeScript.html)
   const qrHtml = readProjectFile('QrCodeScript.html');
   const qrMatch = /<script>([\s\S]*?)<\/script>/i.exec(qrHtml);

@@ -1364,6 +1364,74 @@
     color: var(--warn-fg);
   }
 
+  /* Student Progress Chips & Modal Filter Pills */
+  .chip-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .project-chip {
+    appearance: none;
+    min-height: 40px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    text-align: left;
+    border: 1px solid var(--border);
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+
+  .project-chip:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .project-chip.is-pending {
+    background: var(--warn-bg);
+    border-color: #fcd34d;
+    color: var(--warn-fg);
+  }
+
+  .project-chip.is-done {
+    background: var(--success-bg);
+    border-color: #86efac;
+    color: var(--success-fg);
+  }
+
+  .project-chip:disabled {
+    cursor: default;
+    opacity: 0.85;
+  }
+
+  .student-complete-banner {
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--success-bg);
+    border: 1px solid #86efac;
+    color: var(--success-fg);
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .filter-pills-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .btn.is-active-filter {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: #ffffff;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

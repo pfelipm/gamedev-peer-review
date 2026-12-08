@@ -394,6 +394,53 @@
           emailsText: emailsText,
           count: cleanList.length
         };
+      },
+
+      partitionStudentProjects: function (targetGroups, groups, myResponses) {
+        const reviewedSet = new Set();
+        (myResponses || []).forEach(function (r) {
+          if (r && r.targetGroup) reviewedSet.add(String(r.targetGroup));
+        });
+
+        const groupMap = {};
+        (groups || []).forEach(function (g) {
+          if (g && g.code !== undefined && g.code !== null) {
+            groupMap[String(g.code)] = g;
+          }
+        });
+
+        const pending = [];
+        const done = [];
+        (targetGroups || []).forEach(function (rawCode) {
+          const code = String(rawCode);
+          const g = groupMap[code] || { code: code, name: code, gameTitle: '', image: '' };
+          const item = {
+            code: code,
+            name: String(g.name || ''),
+            gameTitle: String(g.gameTitle || ''),
+            image: String(g.image || ''),
+            reviewed: reviewedSet.has(code)
+          };
+          if (item.reviewed) done.push(item);
+          else pending.push(item);
+        });
+
+        pending.sort(function (a, b) { return a.code.localeCompare(b.code); });
+        done.sort(function (a, b) { return a.code.localeCompare(b.code); });
+
+        const totalCount = pending.length + done.length;
+        const doneCount = done.length;
+        const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+
+        return {
+          pending: pending,
+          done: done,
+          ordered: pending.concat(done),
+          doneCount: doneCount,
+          totalCount: totalCount,
+          pct: pct,
+          allDone: totalCount > 0 && doneCount === totalCount
+        };
       }
     };
 
@@ -1825,6 +1872,8 @@
         const doneCount = app.state.targetGroups.filter(function (code) { return reviewedSet.has(String(code)); }).length;
         document.getElementById('student-progress').textContent = doneCount + ' de ' + app.state.targetGroups.length + ' proyectos evaluados';
 
+        this.renderProgressCard();
+
         const surveyBadge = document.getElementById('badge-survey-status');
         if (app.state.config.surveyActive) {
           surveyBadge.className = 'pill pill-success';
@@ -1846,35 +1895,101 @@
         ui.hideLoading();
       },
 
-      openFeedbackSelection: function () {
-        if (!app.state.config.surveyActive) {
-          ui.showToast('La encuesta está cerrada en este momento.', 'info');
-          return;
-        }
+      groupFilter: 'ALL',
 
+      renderProgressCard: function () {
+        const part = PeerReviewUtils.partitionStudentProjects(
+          app.state.targetGroups,
+          app.state.groups,
+          app.state.myResponses
+        );
+        const surveyOpen = Boolean(app.state.config.surveyActive);
+
+        const badge = document.getElementById('student-progress-badge');
+        badge.textContent = part.doneCount + ' / ' + part.totalCount + ' (' + part.pct + '%)';
+        badge.className = 'pill ' + (part.allDone ? 'pill-success' : (part.pending.length > 0 ? 'pill-warn' : 'pill-muted'));
+        document.getElementById('student-progress-fill').style.width = part.pct + '%';
+
+        document.getElementById('student-progress-complete-msg').classList.toggle('hidden', !part.allDone);
+
+        const buildChip = function (item) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'project-chip ' + (item.reviewed ? 'is-done' : 'is-pending');
+          btn.dataset.targetCode = item.code;
+          btn.disabled = !surveyOpen;
+          const label = item.gameTitle ? (item.code + ' · ' + item.gameTitle) : item.code;
+          btn.textContent = (item.reviewed ? '✓ ' : '• ') + label;
+          btn.title = surveyOpen
+            ? (item.reviewed ? 'Editar evaluación de ' + label : 'Evaluar ' + label)
+            : 'La encuesta está cerrada actualmente';
+          return btn;
+        };
+
+        const pendingSection = document.getElementById('student-pending-section');
+        const pendingChips = document.getElementById('student-pending-chips');
+        pendingChips.innerHTML = '';
+        document.getElementById('student-pending-count').textContent = String(part.pending.length);
+        pendingSection.classList.toggle('hidden', part.pending.length === 0);
+        part.pending.forEach(function (item) {
+          pendingChips.appendChild(buildChip(item));
+        });
+
+        const doneSection = document.getElementById('student-done-section');
+        const doneChips = document.getElementById('student-done-chips');
+        doneChips.innerHTML = '';
+        document.getElementById('student-done-count').textContent = String(part.done.length);
+        doneSection.classList.toggle('hidden', part.done.length === 0);
+        part.done.forEach(function (item) {
+          doneChips.appendChild(buildChip(item));
+        });
+      },
+
+      setGroupFilter: function (filterMode) {
+        this.groupFilter = filterMode || 'ALL';
+        this.renderGroupSelectionList();
+      },
+
+      renderGroupSelectionList: function () {
         const list = document.getElementById('group-list');
         list.innerHTML = '';
 
-        if (!app.state.targetGroups || app.state.targetGroups.length === 0) {
+        const part = PeerReviewUtils.partitionStudentProjects(
+          app.state.targetGroups,
+          app.state.groups,
+          app.state.myResponses
+        );
+
+        const counts = { ALL: part.totalCount, PENDING: part.pending.length, DONE: part.done.length };
+        const labels = { ALL: 'Todos', PENDING: 'Pendientes', DONE: 'Evaluados' };
+        document.querySelectorAll('#group-select-filters button[data-group-filter]').forEach(function (btn) {
+          const mode = btn.dataset.groupFilter;
+          btn.classList.toggle('is-active-filter', mode === student.groupFilter);
+          btn.textContent = labels[mode] + ' (' + (counts[mode] || 0) + ')';
+        });
+
+        if (part.totalCount === 0) {
           list.innerHTML = '<p style="color:var(--text-muted);font-size:14px;">No hay proyectos disponibles para evaluar.</p>';
-          ui.openModal('modal-select-group');
           return;
         }
 
-        app.state.targetGroups.forEach(function (groupCode) {
-          const groupData = app.state.groups.find(function (g) {
-            return String(g.code) === String(groupCode);
-          }) || { code: groupCode, name: groupCode, gameTitle: '', image: '' };
+        let items = part.ordered;
+        if (this.groupFilter === 'PENDING') items = part.pending;
+        else if (this.groupFilter === 'DONE') items = part.done;
 
-          const reviewed = app.state.myResponses.some(function (r) {
-            return String(r.targetGroup) === String(groupCode);
-          });
+        if (items.length === 0) {
+          list.innerHTML = '<p style="color:var(--text-muted);font-size:14px;">' +
+            (this.groupFilter === 'PENDING' ? '🎉 ¡No te queda ningún proyecto pendiente!' : 'Todavía no has evaluado ningún proyecto.') +
+            '</p>';
+          return;
+        }
+
+        items.forEach(function (groupData) {
           const safeImg = PeerReviewUtils.isSafeHttpsUrl(groupData.image) ? groupData.image : '';
-
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = 'group-pick-card' + (reviewed ? ' is-reviewed' : '');
-          btn.dataset.targetCode = groupCode;
+          btn.className = 'group-pick-card' + (groupData.reviewed ? ' is-reviewed' : '');
+          btn.dataset.targetCode = groupData.code;
           btn.innerHTML =
             (safeImg
               ? '<img class="group-pick-img" src="' + esc(safeImg) + '" alt="' + esc(groupData.gameTitle || groupData.name || groupData.code) + '" loading="lazy">'
@@ -1884,8 +1999,8 @@
               '<div class="group-pick-code">' + esc(groupData.code) + '</div>' +
               '<div class="group-pick-title">' + esc(groupData.gameTitle || 'Proyecto sin título') + '</div>' +
               '<p class="group-pick-name">' + esc(groupData.name || '') + '</p>' +
-              '<span class="pill ' + (reviewed ? 'pill-success' : 'pill-warn') + '" style="margin-top:8px;">' +
-                (reviewed ? '✓ Evaluado (editar)' : 'Pendiente') +
+              '<span class="pill ' + (groupData.reviewed ? 'pill-success' : 'pill-warn') + '" style="margin-top:8px;">' +
+                (groupData.reviewed ? '✓ Evaluado (editar)' : 'Pendiente') +
               '</span>' +
             '</div>';
 
@@ -1903,7 +2018,15 @@
 
           list.appendChild(btn);
         });
+      },
 
+      openFeedbackSelection: function () {
+        if (!app.state.config.surveyActive) {
+          ui.showToast('La encuesta está cerrada en este momento.', 'info');
+          return;
+        }
+        this.groupFilter = 'ALL';
+        this.renderGroupSelectionList();
         ui.openModal('modal-select-group');
       },
 
@@ -2089,6 +2212,18 @@
         const card = e.target.closest('.group-pick-card');
         if (card && card.dataset.targetCode) {
           student.startSurvey(card.dataset.targetCode);
+        }
+      });
+      document.getElementById('student-progress-card').addEventListener('click', function (e) {
+        const chip = e.target.closest('button.project-chip[data-target-code]');
+        if (chip && !chip.disabled && chip.dataset.targetCode) {
+          student.startSurvey(chip.dataset.targetCode);
+        }
+      });
+      document.getElementById('group-select-filters').addEventListener('click', function (e) {
+        const btn = e.target.closest('button[data-group-filter]');
+        if (btn && btn.dataset.groupFilter) {
+          student.setGroupFilter(btn.dataset.groupFilter);
         }
       });
       document.getElementById('survey-form').addEventListener('submit', function (e) { student.submitSurvey(e); });

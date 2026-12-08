@@ -267,6 +267,27 @@
           </div>
         </div>
 
+        <section id="student-progress-card" class="card stack-md" aria-labelledby="student-progress-heading">
+          <div class="row-between" style="gap:8px;">
+            <h3 id="student-progress-heading" style="margin:0;font-size:17px;font-weight:700;">Tu progreso de evaluación</h3>
+            <span id="student-progress-badge" class="pill pill-muted">0 / 0</span>
+          </div>
+          <div class="score-bar-track" style="height:10px;margin-top:0;">
+            <div id="student-progress-fill" class="score-bar-fill" style="width:0%;"></div>
+          </div>
+          <div id="student-progress-complete-msg" class="student-complete-banner hidden">
+            🎉 ¡Enhorabuena! Has evaluado todos los proyectos asignados.
+          </div>
+          <div id="student-pending-section" class="stack-sm hidden">
+            <p class="field-label" style="margin:0;">Pendientes (<span id="student-pending-count">0</span>)</p>
+            <div id="student-pending-chips" class="chip-list"></div>
+          </div>
+          <div id="student-done-section" class="stack-sm hidden">
+            <p class="field-label" style="margin:0;">Evaluados (<span id="student-done-count">0</span>)</p>
+            <div id="student-done-chips" class="chip-list"></div>
+          </div>
+        </section>
+
         <div class="action-grid">
           <button type="button" id="btn-open-feedback-selection" class="action-card">
             <span class="action-icon" aria-hidden="true">📝</span>
@@ -369,7 +390,12 @@
         <h3 id="modal-select-group-title">Elige un proyecto para evaluar</h3>
         <button type="button" class="icon-btn" data-close-modal="modal-select-group" aria-label="Cerrar selección">✕</button>
       </div>
-      <div class="modal-body">
+      <div class="modal-body stack-md">
+        <div id="group-select-filters" class="filter-pills-row" role="group" aria-label="Filtrar proyectos">
+          <button type="button" class="btn btn-sm is-active-filter" data-group-filter="ALL">Todos</button>
+          <button type="button" class="btn btn-sm" data-group-filter="PENDING">Pendientes</button>
+          <button type="button" class="btn btn-sm" data-group-filter="DONE">Evaluados</button>
+        </div>
         <div id="group-list" class="group-select-grid"></div>
       </div>
       <div class="modal-footer">
