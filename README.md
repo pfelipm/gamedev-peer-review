@@ -97,18 +97,15 @@ flowchart TD
   <br /><sub><em>Informe de grupo: gráfico radar SVG panorámico, media global superpuesta y comentarios escritos</em></sub>
 </p>
 
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/participacion.png" alt="Matriz de participación con filtros, ordenación, progreso y notificación en Gmail" width="100%" />
-      <br /><sub><em>Matriz de participación, filtros y notificación en Gmail (CCO)</em></sub>
-    </td>
-    <td width="50%" align="center" valign="top">
-      <img src="assets/evaluar-grupo.png" alt="Formulario de evaluación con escala 1–10 táctil" width="100%" />
-      <br /><sub><em>Evaluación de proyecto con escala 1–10 táctil</em></sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="assets/participacion.png" alt="Matriz de participación con filtros, ordenación, progreso y notificación en Gmail" width="88%" />
+  <br /><sub><em>Matriz de participación: seguimiento de entregas, filtros de incompletos y notificación en Gmail (CCO)</em></sub>
+</p>
+
+<p align="center">
+  <img src="assets/evaluar-grupo.png" alt="Formulario de evaluación con escala 1–10 táctil" width="88%" />
+  <br /><sub><em>Evaluación de proyecto con escala 1–10 táctil</em></sub>
+</p>
 
 <details>
 <summary><strong>Ver más capturas del panel docente (seguimiento, grupos, cuestionario y estudiantes)</strong></summary>
