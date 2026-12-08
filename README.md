@@ -84,12 +84,19 @@ flowchart TD
 ├── css.html                         # Hoja de estilos mobile-first autocontenida
 ├── js.html                          # Lógica cliente, radar SVG nativo y exportador CSV
 ├── AdminModal.html                  # Modal de administración y mantenimiento en Sheets
+├── DeployDialog.html                # Asistente de despliegue y registro de URL /exec
+├── OpenWebAppDialog.html            # Acceso rápido + código QR SVG para el aula
+├── QrCodeScript.html                # Generador QR ISO/IEC 18004 en SVG nativo (0 deps)
 ├── AboutDialog.html                 # Modal de atribución con banner WebP Base64 embebido
 ├── DialogStyles.html                # Estilos compartidos para diálogos de Sheets
 ├── assets/
 │   └── banner.jpg                   # Banner gráfico pixel art del README (excluido de clasp)
+├── .github/
+│   └── workflows/
+│       └── verify.yml               # CI automático en GitHub Actions sin credenciales
 ├── tests/
 │   └── verify_gamedev_peer_review.js # Gate de verificación Node.js sin dependencias
+├── .clasp.json.example              # Plantilla segura de enlace local para clasp
 ├── .claspignore                     # Allowlist estricta para clasp push
 └── .gitignore                       # Exclusión de credenciales, IDs y archivos locales
 ```
@@ -120,27 +127,28 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 ### Opción A: Copia manual en el editor de Apps Script
 1. Crea una nueva hoja de cálculo en Google Sheets y abre **Extensiones → Apps Script**.
 2. En **Configuración del proyecto**, marca **Mostrar el archivo de manifiesto "appsscript.json" en el editor** y sustituye su contenido por [`appsscript.json`](appsscript.json).
-3. Crea los archivos de script (`Config.gs`, `Model.gs`, `Code.gs`) y los archivos HTML (`index`, `css`, `js`, `AdminModal`, `AboutDialog`, `DialogStyles`) copiando el contenido correspondiente (y elimina `Código.gs` vacío si existiera).
+3. Crea los archivos de script (`Config.gs`, `Model.gs`, `Code.gs`) y los archivos HTML (`index`, `css`, `js`, `AdminModal`, `DeployDialog`, `OpenWebAppDialog`, `QrCodeScript`, `AboutDialog`, `DialogStyles`) copiando el contenido correspondiente (y elimina `Código.gs` vacío si existiera).
 4. Recarga la hoja de cálculo y ejecuta **🎮 Peer Review → Inicializar / Reparar hojas** para generar las pestañas y validaciones.
 5. Pulsa **Implementar → Nueva implementación → Aplicación web** con:
    - **Ejecutar como:** Yo (`USER_DEPLOYING`)
    - **Quién tiene acceso:** Usuarios de tu dominio (`DOMAIN`)
+6. Copia la URL `/exec` generada, abre **🎮 Peer Review → 🚀 Configurar URL de WebApp** y guárdala para habilitar **🌐 Abrir / Proyectar WebApp** (con código QR SVG y modo proyector `?qr=1` a pantalla completa).
 
 ### Opción B: Despliegue mediante `clasp`
 1. Instala y autentica `clasp` en local (`clasp login`).
-2. Vincula el proyecto localmente sin confirmar `.clasp.json` en Git (por ejemplo `clasp clone <SCRIPT_ID>` en una carpeta aparte o creando `.clasp.json` ignorado por `.gitignore`).
+2. Copia [`.clasp.json.example`](.clasp.json.example) como `.clasp.json` (ignorado por `.gitignore`, al igual que cualquier variante `.clasp.*.json` para separar entornos `dev`/plantilla) e introduce tu `scriptId`.
 3. Ejecuta las pruebas locales y sube únicamente los archivos permitidos por `.claspignore`:
    ```bash
    node tests/verify_gamedev_peer_review.js
    clasp push
    ```
-4. Recarga la hoja de cálculo, ejecuta **Inicializar / Reparar hojas** y publica la WebApp desde el editor de Apps Script.
+4. Recarga la hoja de cálculo, ejecuta **Inicializar / Reparar hojas**, publica la WebApp desde el editor de Apps Script y registra su URL en **🚀 Configurar URL de WebApp**.
 
 ---
 
 ## Verificación Local (Sin dependencias)
 
-Antes de cada `clasp push` o commit, ejecuta la suite de verificación en Node.js (usa únicamente módulos nativos `fs`, `path`, `vm`, `assert` y `crypto`):
+Antes de cada `clasp push` o commit (y de forma automática en GitHub Actions mediante [`.github/workflows/verify.yml`](.github/workflows/verify.yml) sin exponer credenciales de `clasp`), ejecuta la suite de verificación en Node.js (usa únicamente módulos nativos `fs`, `path`, `vm`, `assert` y `crypto`):
 
 ```bash
 node tests/verify_gamedev_peer_review.js
@@ -148,6 +156,6 @@ node tests/verify_gamedev_peer_review.js
 
 Comprueba automáticamente:
 1. Manifiesto (`V8`, `USER_DEPLOYING`, `DOMAIN`), scopes mínimos, `@OnlyCurrentDoc` e higiene de repositorio.
-2. Compilación de todos los `.gs` y bloques `<script>` de `.html`, coincidencia exacta con los 19 endpoints públicos y ausencia de CDNs externos.
-3. Contrato completo `google.script.run` cliente-servidor y validación de `DIALOG_TOKEN` en el modal administrativo.
-4. Simulación VM de Apps Script cubriendo *Fail-Closed*, precedencia de listas de acceso, defensa contra escalada lateral, RLS de `isTeacher`, validación de encuestas, *Formula Injection*, `LockService` sin reentrancia, coerción numérica, impersonación segura y utilidades cliente.
+2. Compilación de todos los `.gs` y bloques `<script>` de `.html`, coincidencia exacta con los 23 endpoints públicos y ausencia de CDNs externos.
+3. Contrato completo `google.script.run` cliente-servidor y validación de `DIALOG_TOKEN` en los modales administrativos.
+4. Simulación VM de Apps Script cubriendo *Fail-Closed*, precedencia de listas de acceso, defensa contra escalada lateral, RLS de `isTeacher`, validación de encuestas, *Formula Injection*, `LockService` sin reentrancia, coerción numérica, impersonación segura, registro de URL `/exec`, codificador QR SVG y utilidades cliente.

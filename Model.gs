@@ -814,5 +814,33 @@ const Model_ = {
       ownerDomain: ownerDomain,
       config: this.getConfig_(true)
     };
+  },
+
+  /**
+   * Lee la URL desplegada de la WebApp almacenada en ScriptProperties.
+   */
+  getSavedWebAppUrl_: function () {
+    try {
+      const raw = PropertiesService.getScriptProperties().getProperty(PROP_WEBAPP_URL_) || '';
+      return validateWebAppUrl_(raw, false);
+    } catch (err) {
+      return '';
+    }
+  },
+
+  /**
+   * Valida y guarda (o elimina si viene vacía) la URL de la WebApp en ScriptProperties.
+   */
+  saveWebAppUrl_: function (url, actorLabel) {
+    const cleanUrl = validateWebAppUrl_(url, true);
+    const props = PropertiesService.getScriptProperties();
+    if (!cleanUrl) {
+      props.deleteProperty(PROP_WEBAPP_URL_);
+      this.appendAuditLog_('CLEAR_WEBAPP_URL', actorLabel, 'URL eliminada');
+      return { success: true, url: '' };
+    }
+    props.setProperty(PROP_WEBAPP_URL_, cleanUrl);
+    this.appendAuditLog_('SAVE_WEBAPP_URL', actorLabel, 'URL registrada');
+    return { success: true, url: cleanUrl };
   }
 };

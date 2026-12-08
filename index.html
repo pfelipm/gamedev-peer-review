@@ -91,7 +91,10 @@
                 <span>Destacar feedback docente</span>
               </label>
             </div>
-            <button type="button" id="btn-save-config" class="btn btn-primary">Guardar ajustes</button>
+            <div class="row-wrap">
+              <button type="button" id="btn-open-qr-projector" class="btn">📱 Proyectar QR</button>
+              <button type="button" id="btn-save-config" class="btn btn-primary">Guardar ajustes</button>
+            </div>
           </div>
         </section>
 
@@ -169,8 +172,21 @@
               </div>
               <div class="row-wrap">
                 <button type="button" id="btn-toggle-teachers" class="btn btn-sm">Mostrar profesorado</button>
-                <button type="button" id="btn-export-csv" class="btn btn-sm btn-primary">Exportar CSV</button>
+                <button type="button" id="btn-notify-gmail" class="btn btn-sm btn-primary" disabled>✉️ Notificar en Gmail (0)</button>
+                <button type="button" id="btn-copy-emails" class="btn btn-sm" disabled>Copiar correos</button>
+                <button type="button" id="btn-export-csv" class="btn btn-sm">Exportar CSV</button>
               </div>
+            </div>
+            <div class="participation-filters">
+              <input type="search" id="participation-search" class="input part-search" placeholder="Buscar revisor (nombre o correo)…" aria-label="Buscar revisor por nombre o correo">
+              <select id="participation-filter-group" class="select part-select" aria-label="Filtrar por grupo del revisor">
+                <option value="ALL">Todos los grupos</option>
+              </select>
+              <label class="toggle-label">
+                <input type="checkbox" id="participation-only-incomplete">
+                <span>Solo feedback incompleto</span>
+              </label>
+              <span id="participation-count" class="pill pill-muted">0 participantes</span>
             </div>
             <div class="table-region" tabindex="0" role="region" aria-labelledby="matrix-heading">
               <table class="data-table">
@@ -362,9 +378,37 @@
     </div>
   </div>
 
+  <!-- Modal Docente: Proyectar QR a pantalla completa -->
+  <div id="modal-qr-projector" class="modal-backdrop is-opaque hidden" role="dialog" aria-modal="true" aria-labelledby="modal-qr-title">
+    <div class="modal-panel qr-projector-panel">
+      <div class="modal-header">
+        <h3 id="modal-qr-title">Acceso rápido · <span id="qr-app-title" style="color:var(--brand);"></span></h3>
+        <button type="button" class="icon-btn" data-close-modal="modal-qr-projector" aria-label="Cerrar proyector QR">✕</button>
+      </div>
+      <div class="modal-body qr-projector-body">
+        <p style="margin:0;font-size:15px;color:var(--text-muted);">
+          Escanea este código QR desde el móvil para acceder directamente a la sesión de <i>playtesting</i>.
+        </p>
+        <div id="teacher-qr-container" class="qr-svg-box"></div>
+        <div id="teacher-qr-url" class="qr-url-box"></div>
+        <div class="row-wrap" style="justify-content:center;">
+          <button type="button" id="btn-copy-webapp-url" class="btn btn-primary">Copiar enlace</button>
+          <button type="button" id="btn-download-webapp-qr" class="btn">Descargar QR (.svg)</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-block" data-close-modal="modal-qr-projector">Cerrar proyector</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Notificaciones Toast -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="false"></div>
 
+  <script>
+    window.__INITIAL_QR_MODE__ = <?!= initialQrMode ? 'true' : 'false' ?>;
+  </script>
+  <?!= include_('QrCodeScript'); ?>
   <?!= include_('js'); ?>
 </body>
 </html>

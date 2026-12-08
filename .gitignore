@@ -1,4 +1,5 @@
-.clasp.json
+.clasp*.json
+!.clasp.json.example
 .clasprc.json
 *.code-workspace
 node_modules/

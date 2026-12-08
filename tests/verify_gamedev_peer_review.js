@@ -28,6 +28,8 @@ const EXPECTED_SCOPES = [
 const PUBLIC_FUNCTION_ALLOWLIST = [
   'doGet',
   'onOpen',
+  'menuOpenWebAppDialog',
+  'menuShowDeployDialog',
   'menuOpenAdminModal',
   'menuSetupSheets',
   'menuClearCache',
@@ -36,6 +38,7 @@ const PUBLIC_FUNCTION_ALLOWLIST = [
   'apiAdminRepairSheets',
   'apiAdminClearCache',
   'apiAdminSaveMaintenance',
+  'apiAdminSaveWebAppUrl',
   'apiGetInitialState',
   'apiGetTeacherDashboard',
   'apiUpdateConfig',
@@ -89,8 +92,10 @@ function runManifestAndHygieneGate() {
   });
 
   const gitIgnore = readProjectFile('.gitignore');
-  assert.ok(gitIgnore.includes('.clasp.json'), '.gitignore debe excluir .clasp.json');
+  assert.ok(gitIgnore.includes('.clasp*.json'), '.gitignore debe excluir .clasp*.json');
   assert.ok(gitIgnore.includes('.clasprc.json'), '.gitignore debe excluir .clasprc.json');
+  assert.ok(fs.existsSync(path.join(ROOT, '.clasp.json.example')), 'Debe existir .clasp.json.example');
+  assert.ok(fs.existsSync(path.join(ROOT, '.github', 'workflows', 'verify.yml')), 'Debe existir workflow CI en .github/workflows/verify.yml');
 
   // Higiene pública: verificar que .clasp.json no esté rastreado y que no haya IDs/correos reales en el repo
   try {
@@ -255,9 +260,9 @@ function runRpcContractGate() {
       assert.ok(PUBLIC_FUNCTION_ALLOWLIST.includes(targetFn),
         file + ' invoca RPC no autorizada o inexistente: ' + targetFn);
 
-      if (file === 'AdminModal.html') {
-        assert.ok(targetFn.startsWith('apiAdmin'), 'AdminModal.html debe invocar solo RPCs apiAdmin*: ' + targetFn);
-        assert.ok(targetArgs.startsWith('DIALOG_TOKEN'), 'AdminModal.html debe pasar DIALOG_TOKEN en ' + targetFn);
+      if (file === 'AdminModal.html' || file === 'DeployDialog.html') {
+        assert.ok(targetFn.startsWith('apiAdmin'), file + ' debe invocar solo RPCs apiAdmin*: ' + targetFn);
+        assert.ok(targetArgs.startsWith('DIALOG_TOKEN'), file + ' debe pasar DIALOG_TOKEN en ' + targetFn);
       }
     }
   });
@@ -276,6 +281,7 @@ function createGasSandbox(opts) {
   let isLocked = false;
   let waitLockCount = 0;
   let releaseLockCount = 0;
+  const scriptProps = new Map();
   let lastModalTemplate = null;
 
   function makeSheet(name) {
@@ -438,6 +444,18 @@ function createGasSandbox(opts) {
         };
       }
     },
+    PropertiesService: {
+      getScriptProperties: function () {
+        return {
+          getProperty: function (k) { return scriptProps.has(k) ? scriptProps.get(k) : null; },
+          setProperty: function (k, v) { scriptProps.set(k, String(v)); },
+          deleteProperty: function (k) { scriptProps.delete(k); }
+        };
+      }
+    },
+    ScriptApp: {
+      getScriptId: function () { return 'MOCK_SCRIPT_ID_12345'; }
+    },
     SpreadsheetApp: {
       getActiveSpreadsheet: function () { return ssObj; },
       getUi: function () {
@@ -571,19 +589,40 @@ function runVmSecurityAndRegressionSuite() {
     function () { gs.apiGetGroupReport('G01'); },
     function () { gs.menuSetupSheets(); },
     function () { gs.menuClearCache(); },
+    function () { gs.menuOpenWebAppDialog(); },
+    function () { gs.menuShowDeployDialog(); },
     function () { gs.menuOpenAdminModal(); },
-    function () { gs.menuShowAboutDialog(); }
+    function () { gs.menuShowAboutDialog(); },
+    function () { gs.apiAdminSaveWebAppUrl('forged', 'https://script.google.com/macros/s/abc/exec'); }
   ].forEach(function (fn) {
     assert.throws(fn, /Acceso restringido|UNAUTHORIZED_ADMIN/);
   });
 
-  // 4. Defensa lateral: dialogToken ausente, forjado o de otro admin y modal Acerca de
+  // 4. Defensa lateral: dialogToken ausente, forjado o de otro admin y modal Acerca de / Despliegue
   gs._state.activeEmail = 'teacher@uni.edu';
   gs.menuShowAboutDialog();
   const aboutTmpl = gs._state.getLastModalTemplate();
   assert.strictEqual(aboutTmpl._name, 'AboutDialog');
   assert.strictEqual(aboutTmpl.APP_NAME, 'GameDev Peer Review');
   assert.ok(aboutTmpl.VERSION && aboutTmpl.APP_REPO_URL && aboutTmpl.accentColor);
+
+  // Sin URL guardada, menuOpenWebAppDialog redirige al asistente DeployDialog
+  gs.menuOpenWebAppDialog();
+  const deployTmpl = gs._state.getLastModalTemplate();
+  assert.strictEqual(deployTmpl._name, 'DeployDialog');
+  assert.ok(deployTmpl.editorUrl.includes('MOCK_SCRIPT_ID_12345'));
+  assert.ok(deployTmpl.dialogToken, 'menuShowDeployDialog debe emitir dialogToken');
+
+  assert.throws(function () { gs.apiAdminSaveWebAppUrl('bad-token', 'https://script.google.com/macros/s/abc/exec'); }, /INVALID_DIALOG_TOKEN/);
+  assert.throws(function () { gs.apiAdminSaveWebAppUrl(deployTmpl.dialogToken, 'https://evil.test/phish'); }, /La URL debe comenzar por/);
+  const savedUrlRes = gs.apiAdminSaveWebAppUrl(deployTmpl.dialogToken, 'https://script.google.com/macros/s/AKfycbTestDeploy123/exec');
+  assert.strictEqual(savedUrlRes.success, true);
+  assert.strictEqual(gs.apiGetTeacherDashboard().webAppUrl, 'https://script.google.com/macros/s/AKfycbTestDeploy123/exec');
+
+  gs.menuOpenWebAppDialog();
+  const openTmpl = gs._state.getLastModalTemplate();
+  assert.strictEqual(openTmpl._name, 'OpenWebAppDialog');
+  assert.strictEqual(openTmpl.projectorUrl, 'https://script.google.com/macros/s/AKfycbTestDeploy123/exec?qr=1');
 
   gs.menuOpenAdminModal();
   const validToken = gs._state.getLastModalTemplate().dialogToken;
@@ -766,7 +805,16 @@ function runVmSecurityAndRegressionSuite() {
   // 10. Helpers cliente en js.html (PeerReviewUtils)
   const jsHtml = readProjectFile('js.html');
   const jsMatch = /<script>([\s\S]*?)<\/script>/i.exec(jsHtml);
-  const clientSandbox = { window: {}, Number: Number, String: String, Array: Array, Math: Math, RegExp: RegExp };
+  const clientSandbox = {
+    window: {},
+    Number: Number,
+    String: String,
+    Array: Array,
+    Math: Math,
+    RegExp: RegExp,
+    Set: Set,
+    encodeURIComponent: encodeURIComponent
+  };
   vm.createContext(clientSandbox);
   vm.runInContext(jsMatch[1], clientSandbox, { filename: 'js.html' });
   const utils = clientSandbox.window.PeerReviewUtils;
@@ -792,7 +840,88 @@ function runVmSecurityAndRegressionSuite() {
   );
   assert.ok(svg.includes('<svg') && !svg.includes('<script>'), 'Radar SVG debe renderizar y escapar etiquetas');
 
-  console.log('✓ Gate 4: Suite de seguridad y regresión en VM (10 bloques) OK');
+  // Matriz de participación: búsqueda, filtro grupo, solo incompletos, orden y Gmail CCO
+  assert.strictEqual(utils.normalizeSearchText('José Montán'), 'jose montan');
+  const partData = {
+    students: [
+      { name: 'Ana Álvarez', email: 'ana@uni.edu', group: 'G01' },
+      { name: 'Beto Bueno', email: 'beto@uni.edu', group: 'G02' },
+      { name: 'Clara Cruz', email: 'clara@uni.edu', group: 'G01' }
+    ],
+    teachers: [{ name: 'Profe Uno', email: 'profe@uni.edu' }],
+    groups: [{ code: 'G01' }, { code: 'G02' }, { code: 'G03' }],
+    responses: [
+      { reviewerEmail: 'ana@uni.edu', targetGroup: 'G02' },
+      { reviewerEmail: 'ana@uni.edu', targetGroup: 'G03' }, // Ana completa (2/2 con allowSelfEval=false)
+      { reviewerEmail: 'beto@uni.edu', targetGroup: 'G01' } // Beto incompleto (1/2)
+    ],
+    allowSelfEval: false,
+    showTeachers: true
+  };
+
+  // Solo incompletos + mostrar profesorado: excluye a Ana (2/2), mantiene Beto, Clara y Profe, pero visibleStudentEmails excluye al docente
+  const partInc = utils.computeParticipationRows(Object.assign({}, partData, { onlyIncomplete: true, sortBy: 'reviewer', sortDir: 'asc' }));
+  assert.strictEqual(partInc.rows.length, 3);
+  assert.deepStrictEqual(Array.from(partInc.visibleStudentEmails), ['beto@uni.edu', 'clara@uni.edu']);
+
+  // Búsqueda insensible a tildes + filtro grupo
+  const partSearch = utils.computeParticipationRows(Object.assign({}, partData, { searchQuery: 'alvarez', filterGroup: 'G01' }));
+  assert.strictEqual(partSearch.rows.length, 1);
+  assert.strictEqual(partSearch.rows[0].email, 'ana@uni.edu');
+  assert.strictEqual(partSearch.rows[0].isComplete, true);
+
+  // Orden descendente por grupo
+  const partSortGrp = utils.computeParticipationRows(Object.assign({}, partData, { showTeachers: false, sortBy: 'group', sortDir: 'desc' }));
+  assert.strictEqual(partSortGrp.rows[0].group, 'G02');
+
+  // Enlace Gmail CCO y truncado seguro cuando hay muchos destinatarios
+  const gmShort = utils.buildGmailComposeUrl(['beto@uni.edu', 'clara@uni.edu', 'beto@uni.edu'], 'Playtesting UJI', 'https://script.google.com/macros/s/abc/exec');
+  assert.ok(gmShort.url.startsWith('https://mail.google.com/mail/?view=cm&fs=1&bcc='), 'URL Gmail debe usar view=cm y bcc');
+  assert.strictEqual(gmShort.truncated, false);
+  assert.strictEqual(gmShort.count, 2);
+
+  const manyEmails = [];
+  for (let i = 0; i < 80; i++) manyEmails.push('estudiante' + i + '@uni.edu');
+  const gmLong = utils.buildGmailComposeUrl(manyEmails, 'Playtesting', '');
+  assert.strictEqual(gmLong.truncated, true);
+  assert.strictEqual(gmLong.count, 80);
+  assert.ok(!gmLong.url.includes('bcc='), 'Cuando supera el límite debe omitir bcc= de la URL');
+
+  // 11. Generador QR ISO/IEC 18004 sin dependencias (QrCodeScript.html)
+  const qrHtml = readProjectFile('QrCodeScript.html');
+  const qrMatch = /<script>([\s\S]*?)<\/script>/i.exec(qrHtml);
+  const qrSandbox = {
+    window: {},
+    Array: Array,
+    Math: Math,
+    String: String,
+    Error: Error,
+    encodeURIComponent: encodeURIComponent,
+    unescape: unescape
+  };
+  vm.createContext(qrSandbox);
+  vm.runInContext(qrMatch[1], qrSandbox, { filename: 'QrCodeScript.html' });
+  const qrApi = qrSandbox.window.PeerReviewQr;
+
+  const qrShort = qrApi.encodeMatrix('HELLO');
+  assert.strictEqual(qrShort.version, 1);
+  assert.strictEqual(qrShort.size, 21);
+  // Patrón de búsqueda superior izquierda (7x7) y módulo oscuro fijo (4*v+9, 8)
+  assert.strictEqual(qrShort.modules[0][0], 1);
+  assert.strictEqual(qrShort.modules[1][1], 0);
+  assert.strictEqual(qrShort.modules[3][3], 1);
+  assert.strictEqual(qrShort.modules[4 * qrShort.version + 9][8], 1);
+
+  const sampleExecUrl = 'https://script.google.com/macros/s/AKfycbwSyntheticDeploymentIdForVerificationOnly1234567890abcdef/exec';
+  const qrUrlMat = qrApi.encodeMatrix(sampleExecUrl);
+  assert.ok(qrUrlMat.version >= 5 && qrUrlMat.version <= 10, 'URL /exec debe codificarse en versión QR válida');
+  assert.strictEqual(qrUrlMat.modules[6][8], 1, 'Timing pattern horizontal debe ser 1 en pos par');
+  assert.strictEqual(qrUrlMat.modules[6][9], 0, 'Timing pattern horizontal debe ser 0 en pos impar');
+  const qrSvg = qrApi.toSvgMarkup(sampleExecUrl, { ariaLabel: 'QR <test>' });
+  assert.ok(qrSvg.includes('<svg') && qrSvg.includes('<path d="M') && !qrSvg.includes('<test>'),
+    'El SVG QR debe escapar atributos y usar trazado compacto');
+
+  console.log('✓ Gate 4: Suite de seguridad y regresión en VM (11 bloques) OK');
 }
 
 try {

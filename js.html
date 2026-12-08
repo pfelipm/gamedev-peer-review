@@ -234,6 +234,166 @@
         return '<svg class="radar-svg" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="Gráfico radar de valoraciones medias sobre 10">' +
           gridMarkup + axesMarkup + polyMarkup + dotsMarkup + labelsMarkup +
           '</svg>';
+      },
+
+      normalizeSearchText: function (str) {
+        return String(str === null || str === undefined ? '' : str)
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim();
+      },
+
+      computeParticipationRows: function (opts) {
+        const o = opts || {};
+        const students = Array.isArray(o.students) ? o.students : [];
+        const teachers = Array.isArray(o.teachers) ? o.teachers : [];
+        const groups = (Array.isArray(o.groups) ? o.groups : []).slice().sort(function (a, b) {
+          return String(a.code || '').localeCompare(String(b.code || ''));
+        });
+        const responses = Array.isArray(o.responses) ? o.responses : [];
+        const allowSelfEval = Boolean(o.allowSelfEval);
+        const showTeachers = Boolean(o.showTeachers);
+        const searchNorm = PeerReviewUtils.normalizeSearchText(o.searchQuery || '');
+        const filterGroup = String(o.filterGroup || 'ALL');
+        const onlyIncomplete = Boolean(o.onlyIncomplete);
+        const sortBy = o.sortBy === 'group' ? 'group' : 'reviewer';
+        const sortDir = o.sortDir === 'desc' ? 'desc' : 'asc';
+
+        const responseSet = new Set();
+        responses.forEach(function (r) {
+          if (r && r.reviewerEmail && r.targetGroup) {
+            responseSet.add(String(r.reviewerEmail).toLowerCase() + '|' + String(r.targetGroup));
+          }
+        });
+
+        const buildEntry = function (name, email, group, isTeacher) {
+          const cleanEmail = String(email || '').trim().toLowerCase();
+          const groupStr = isTeacher ? 'DOCENTE' : String(group || '').trim();
+          let expected = 0;
+          let completed = 0;
+
+          const cells = groups.map(function (g) {
+            const gCode = String(g.code || '');
+            const isOwnGroup = !isTeacher && Boolean(groupStr) && groupStr === gCode;
+            const isNA = isOwnGroup && !allowSelfEval;
+            const hasResp = responseSet.has(cleanEmail + '|' + gCode);
+            if (!isNA) {
+              expected++;
+              if (hasResp) completed++;
+            }
+            return {
+              groupCode: gCode,
+              hasResp: hasResp,
+              isNA: isNA
+            };
+          });
+
+          const isComplete = completed >= expected;
+          return {
+            name: String(name || cleanEmail),
+            email: cleanEmail,
+            group: groupStr,
+            isTeacher: Boolean(isTeacher),
+            completed: completed,
+            expected: expected,
+            isComplete: isComplete,
+            cells: cells
+          };
+        };
+
+        const allRows = students.map(function (s) {
+          return buildEntry(s.name, s.email, s.group, false);
+        });
+        if (showTeachers) {
+          teachers.forEach(function (t) {
+            allRows.push(buildEntry(t.name, t.email, 'DOCENTE', true));
+          });
+        }
+
+        const filtered = allRows.filter(function (row) {
+          if (searchNorm) {
+            const hay = PeerReviewUtils.normalizeSearchText(row.name + ' ' + row.email);
+            if (hay.indexOf(searchNorm) === -1) return false;
+          }
+          if (filterGroup === '__NONE__') {
+            if (row.isTeacher || row.group) return false;
+          } else if (filterGroup !== 'ALL') {
+            if (row.isTeacher || row.group !== filterGroup) return false;
+          }
+          if (onlyIncomplete && row.isComplete) {
+            return false;
+          }
+          return true;
+        });
+
+        filtered.sort(function (a, b) {
+          let cmp = 0;
+          if (sortBy === 'group') {
+            cmp = String(a.group || '').localeCompare(String(b.group || ''));
+            if (cmp === 0) cmp = String(a.name || '').localeCompare(String(b.name || ''));
+          } else {
+            cmp = String(a.name || '').localeCompare(String(b.name || ''));
+            if (cmp === 0) cmp = String(a.email || '').localeCompare(String(b.email || ''));
+          }
+          return sortDir === 'desc' ? -cmp : cmp;
+        });
+
+        const studentEmailSet = new Set();
+        const visibleStudentEmails = [];
+        filtered.forEach(function (row) {
+          if (!row.isTeacher && row.email && !studentEmailSet.has(row.email)) {
+            studentEmailSet.add(row.email);
+            visibleStudentEmails.push(row.email);
+          }
+        });
+
+        return {
+          groups: groups,
+          rows: filtered,
+          totalParticipants: allRows.length,
+          visibleStudentEmails: visibleStudentEmails
+        };
+      },
+
+      buildGmailComposeUrl: function (bccEmails, appTitle, webAppUrl) {
+        const cleanList = [];
+        const seen = new Set();
+        (bccEmails || []).forEach(function (raw) {
+          const em = String(raw || '').trim().toLowerCase();
+          if (em && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em) && !seen.has(em)) {
+            seen.add(em);
+            cleanList.push(em);
+          }
+        });
+
+        const emailsText = cleanList.join(', ');
+        const title = String(appTitle || 'Peer Review').trim();
+        const subject = '[' + title + '] Recordatorio: evaluación pendiente de playtesting';
+        const safeUrl = PeerReviewUtils.isSafeHttpsUrl(webAppUrl) ? String(webAppUrl).trim() : '';
+        const body = 'Hola:\n\nTodavía tienes evaluaciones de playtesting pendientes de completar' +
+          (safeUrl ? ' en la aplicación:\n' + safeUrl : '.') +
+          '\n\n¡Muchas gracias por tu participación!';
+
+        const base = 'https://mail.google.com/mail/?view=cm&fs=1';
+        const tail = '&su=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+        const withBcc = base + '&bcc=' + encodeURIComponent(cleanList.join(',')) + tail;
+
+        if (withBcc.length > 1850) {
+          return {
+            url: base + tail,
+            truncated: true,
+            emailsText: emailsText,
+            count: cleanList.length
+          };
+        }
+
+        return {
+          url: withBcc,
+          truncated: false,
+          emailsText: emailsText,
+          count: cleanList.length
+        };
       }
     };
 
@@ -252,6 +412,7 @@
         isTeacher: false,
         isImpersonating: false,
         config: {},
+        webAppUrl: '',
         studentData: null,
         questions: [],
         groups: [],
@@ -268,6 +429,13 @@
           filterReviewer: 'ALL',
           showNames: true,
           showTeachers: false
+        },
+        participation: {
+          searchQuery: '',
+          filterGroup: 'ALL',
+          onlyIncomplete: false,
+          sortBy: 'reviewer',
+          sortDir: 'asc'
         }
       },
 
@@ -393,6 +561,7 @@
         ui.previousFocus = document.activeElement;
         ui.activeModalId = id;
         modal.classList.remove('hidden');
+        document.body.classList.add('modal-open');
         const focusTarget = modal.querySelector('button, [href], input, select, textarea');
         if (focusTarget) focusTarget.focus();
       },
@@ -403,6 +572,7 @@
         const modal = document.getElementById(targetId);
         if (modal) modal.classList.add('hidden');
         if (ui.activeModalId === targetId) ui.activeModalId = null;
+        document.body.classList.remove('modal-open');
         if (ui.previousFocus && typeof ui.previousFocus.focus === 'function') {
           ui.previousFocus.focus();
         }
@@ -719,6 +889,7 @@
      */
     const teacher = {
       currentFeedbackGroup: '',
+      initialQrOpened: false,
 
       init: function () {
         ui.showView('teacher-view');
@@ -743,6 +914,7 @@
           app.state.students = data.students || [];
           app.state.groups = data.groups || [];
           app.state.config = data.config || app.state.config;
+          app.state.webAppUrl = data.webAppUrl || '';
 
           this.updateStats();
 
@@ -754,6 +926,7 @@
 
           this.populateGroupFilter();
           this.populateReviewerFilter();
+          this.populateParticipationGroupFilter();
 
           this.renderResponseFeed();
           this.renderParticipationMatrix();
@@ -761,11 +934,55 @@
           this.renderGroupsEditor(app.state.groups);
           this.renderStudentsEditor(app.state.students);
 
+          if (window.__INITIAL_QR_MODE__ && !this.initialQrOpened) {
+            this.initialQrOpened = true;
+            this.openQrProjector();
+          }
           ui.hideLoading();
         } catch (e) {
           ui.hideLoading();
           ui.showToast('Error al renderizar el panel: ' + e.message, 'error');
         }
+      },
+
+      openQrProjector: function () {
+        const url = String(app.state.webAppUrl || '').trim();
+        if (!url) {
+          ui.showToast('Registra primero la URL /exec desde Google Sheets (🎮 Peer Review → 🚀 Configurar URL de WebApp).', 'info');
+          return;
+        }
+        if (!window.PeerReviewQr) {
+          ui.showToast('Generador QR no disponible.', 'error');
+          return;
+        }
+        document.getElementById('qr-app-title').textContent = (app.state.config && app.state.config.appTitle) || 'Peer Review';
+        document.getElementById('teacher-qr-container').innerHTML = window.PeerReviewQr.toSvgMarkup(url, {
+          ariaLabel: 'Código QR de acceso a la WebApp'
+        });
+        document.getElementById('teacher-qr-url').textContent = url;
+        ui.openModal('modal-qr-projector');
+      },
+
+      copyWebAppUrl: function () {
+        const url = String(app.state.webAppUrl || '').trim();
+        if (!url) return;
+        navigator.clipboard.writeText(url).then(function () {
+          ui.showToast('Enlace copiado al portapapeles.', 'success');
+        });
+      },
+
+      downloadWebAppQrSvg: function () {
+        const svg = document.getElementById('teacher-qr-container').innerHTML;
+        if (!svg) return;
+        const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+        const objUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objUrl;
+        link.download = 'qr_peer_review.svg';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(objUrl); }, 1000);
       },
 
       updateStats: function () {
@@ -1047,6 +1264,7 @@
               teacher.renderGroupsEditor(app.state.groups);
               teacher.renderStudentsEditor(app.state.students);
               teacher.populateGroupFilter();
+              teacher.populateParticipationGroupFilter();
               teacher.renderParticipationMatrix();
               teacher.updateStats();
             }
@@ -1157,6 +1375,7 @@
               teacher.renderStudentsEditor(app.state.students);
               teacher.updateStats();
               teacher.populateReviewerFilter();
+              teacher.populateParticipationGroupFilter();
               teacher.renderParticipationMatrix();
             }
             ui.hideLoading();
@@ -1347,16 +1566,76 @@
         this.renderResponseFeed(false);
       },
 
+      populateParticipationGroupFilter: function () {
+        const selectEl = document.getElementById('participation-filter-group');
+        const current = app.state.participation.filterGroup || 'ALL';
+        const codeSet = new Set();
+        (app.state.groups || []).forEach(function (g) {
+          if (g.code) codeSet.add(String(g.code));
+        });
+        (app.state.students || []).forEach(function (s) {
+          if (s.group) codeSet.add(String(s.group));
+        });
+
+        const sorted = Array.from(codeSet).sort(function (a, b) { return a.localeCompare(b); });
+        selectEl.innerHTML = '<option value="ALL">Todos los grupos</option>';
+        sorted.forEach(function (code) {
+          const opt = document.createElement('option');
+          opt.value = code;
+          opt.textContent = 'Grupo ' + code;
+          if (code === current) opt.selected = true;
+          selectEl.appendChild(opt);
+        });
+
+        const hasUnassigned = (app.state.students || []).some(function (s) { return !String(s.group || '').trim(); });
+        if (hasUnassigned) {
+          const optNone = document.createElement('option');
+          optNone.value = '__NONE__';
+          optNone.textContent = 'Sin grupo asignado';
+          if (current === '__NONE__') optNone.selected = true;
+          selectEl.appendChild(optNone);
+        }
+        if (selectEl.value !== current) {
+          app.state.participation.filterGroup = 'ALL';
+          selectEl.value = 'ALL';
+        }
+      },
+
+      getParticipationResult: function () {
+        const part = app.state.participation;
+        return PeerReviewUtils.computeParticipationRows({
+          students: app.state.students || [],
+          teachers: app.state.teachers || [],
+          groups: app.state.groups || [],
+          responses: app.state.responses || [],
+          allowSelfEval: Boolean(app.state.config.allowSelfEval),
+          showTeachers: Boolean(app.state.pagination.showTeachers),
+          searchQuery: part.searchQuery,
+          filterGroup: part.filterGroup,
+          onlyIncomplete: part.onlyIncomplete,
+          sortBy: part.sortBy,
+          sortDir: part.sortDir
+        });
+      },
+
+      setParticipationSort: function (col) {
+        const part = app.state.participation;
+        if (part.sortBy === col) {
+          part.sortDir = part.sortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          part.sortBy = col;
+          part.sortDir = 'asc';
+        }
+        this.renderParticipationMatrix();
+      },
+
       renderParticipationMatrix: function () {
-        const students = (app.state.students || []).slice().sort(function (a, b) {
-          return String(a.name || '').localeCompare(String(b.name || ''));
-        });
-        const groups = (app.state.groups || []).slice().sort(function (a, b) {
-          return String(a.code || '').localeCompare(String(b.code || ''));
-        });
-        const teachers = app.state.teachers || [];
         const showTeachers = app.state.pagination.showTeachers;
-        const allowSelfEval = Boolean(app.state.config.allowSelfEval);
+        const part = app.state.participation;
+        const result = this.getParticipationResult();
+        const groups = result.groups;
+        const rows = result.rows;
+        const visibleEmails = result.visibleStudentEmails;
 
         const thead = document.getElementById('participation-table-header');
         const tbody = document.getElementById('participation-table-body');
@@ -1364,53 +1643,109 @@
         tbody.innerHTML = '';
 
         document.getElementById('btn-toggle-teachers').textContent = showTeachers ? 'Ocultar profesorado' : 'Mostrar profesorado';
+        document.getElementById('participation-count').textContent =
+          rows.length + ' de ' + result.totalParticipants + (result.totalParticipants === 1 ? ' participante' : ' participantes');
 
-        if (groups.length === 0 || (students.length === 0 && !showTeachers)) {
+        const notifyBtn = document.getElementById('btn-notify-gmail');
+        const copyBtn = document.getElementById('btn-copy-emails');
+        notifyBtn.textContent = '✉️ Notificar en Gmail (' + visibleEmails.length + ')';
+        notifyBtn.disabled = visibleEmails.length === 0;
+        copyBtn.disabled = visibleEmails.length === 0;
+
+        if (groups.length === 0 || result.totalParticipants === 0) {
           thead.innerHTML = '<th>Participante</th><th>Grupo</th>';
           tbody.innerHTML = '<tr><td colspan="2" style="text-align:center;color:var(--text-muted);padding:20px;">Añade grupos y estudiantes para ver la matriz de participación.</td></tr>';
           return;
         }
 
-        const responseSet = new Set();
-        (app.state.responses || []).forEach(function (r) {
-          responseSet.add(String(r.reviewerEmail) + '|' + String(r.targetGroup));
-        });
+        const arrowFor = function (col) {
+          if (part.sortBy !== col) return '<span aria-hidden="true" style="opacity:0.45;">⇅</span>';
+          return '<span aria-hidden="true">' + (part.sortDir === 'asc' ? '▲' : '▼') + '</span>';
+        };
+        const ariaSortFor = function (col) {
+          if (part.sortBy !== col) return 'none';
+          return part.sortDir === 'asc' ? 'ascending' : 'descending';
+        };
 
-        let headerHtml = '<th class="sticky-col">Revisor</th><th>Grupo</th>';
+        let headerHtml =
+          '<th class="sticky-col" aria-sort="' + ariaSortFor('reviewer') + '">' +
+            '<button type="button" class="sort-th-btn" data-part-sort="reviewer">Revisor ' + arrowFor('reviewer') + '</button>' +
+          '</th>' +
+          '<th aria-sort="' + ariaSortFor('group') + '">' +
+            '<button type="button" class="sort-th-btn" data-part-sort="group">Grupo ' + arrowFor('group') + '</button>' +
+          '</th>' +
+          '<th style="text-align:center;">Progreso</th>';
         groups.forEach(function (g) {
           headerHtml += '<th style="text-align:center;">' + esc(g.code) + '</th>';
         });
         thead.innerHTML = headerHtml;
 
-        const appendRow = function (name, email, group, isT) {
+        if (rows.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="' + (groups.length + 3) + '" style="text-align:center;color:var(--text-muted);padding:20px;">No hay participantes que coincidan con los filtros seleccionados.</td></tr>';
+          return;
+        }
+
+        rows.forEach(function (row) {
           const tr = document.createElement('tr');
-          if (isT) tr.style.background = 'var(--teacher-bg)';
+          if (row.isTeacher) tr.style.background = 'var(--teacher-bg)';
 
-          let cells =
-            '<td class="sticky-col" style="' + (isT ? 'background:var(--teacher-bg);' : '') + 'white-space:nowrap;">' +
-              '<strong>' + esc(name) + '</strong> <span style="color:var(--text-muted);font-size:12px;">&lt;' + esc(email) + '&gt;</span>' +
+          const progClass = row.isComplete ? 'is-complete' : 'is-incomplete';
+          let cellsHtml =
+            '<td class="sticky-col" style="' + (row.isTeacher ? 'background:var(--teacher-bg);' : '') + 'white-space:nowrap;">' +
+              '<strong>' + esc(row.name) + '</strong> <span style="color:var(--text-muted);font-size:12px;">&lt;' + esc(row.email) + '&gt;</span>' +
             '</td>' +
-            '<td style="white-space:nowrap;color:var(--text-muted);">' + esc(group || '-') + '</td>';
+            '<td style="white-space:nowrap;color:var(--text-muted);">' + esc(row.group || '-') + '</td>' +
+            '<td style="text-align:center;"><span class="progress-pill ' + progClass + '">' + row.completed + '/' + row.expected + '</span></td>';
 
-          groups.forEach(function (g) {
-            const isSelf = String(group || '') === String(g.code);
-            const hasResp = responseSet.has(String(email) + '|' + String(g.code));
-            if (hasResp) {
-              cells += '<td class="matrix-cell matrix-ok" title="Enviado">✓</td>';
-            } else if (!isT && isSelf && !allowSelfEval) {
-              cells += '<td class="matrix-cell matrix-na" title="Autoevaluación desactivada">N/A</td>';
+          row.cells.forEach(function (cell) {
+            if (cell.hasResp) {
+              cellsHtml += '<td class="matrix-cell matrix-ok" title="Enviado">✓</td>';
+            } else if (cell.isNA) {
+              cellsHtml += '<td class="matrix-cell matrix-na" title="Autoevaluación desactivada">N/A</td>';
             } else {
-              cells += '<td class="matrix-cell matrix-miss" title="Pendiente">✕</td>';
+              cellsHtml += '<td class="matrix-cell matrix-miss" title="Pendiente">✕</td>';
             }
           });
 
-          tr.innerHTML = cells;
+          tr.innerHTML = cellsHtml;
           tbody.appendChild(tr);
-        };
+        });
+      },
 
-        students.forEach(function (s) { appendRow(s.name, s.email, s.group, false); });
-        if (showTeachers) {
-          teachers.forEach(function (t) { appendRow(t.name, t.email, 'DOCENTE', true); });
+      notifyVisibleStudentsGmail: function () {
+        const result = this.getParticipationResult();
+        if (result.visibleStudentEmails.length === 0) {
+          ui.showToast('No hay estudiantes visibles en la tabla actual.', 'info');
+          return;
+        }
+
+        const title = (app.state.config && app.state.config.appTitle) || 'Peer Review';
+        const gmail = PeerReviewUtils.buildGmailComposeUrl(result.visibleStudentEmails, title, app.state.webAppUrl);
+
+        if (gmail.truncated && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(gmail.emailsText).then(function () {
+            ui.showToast('Muchos destinatarios (' + gmail.count + '): correos copiados al portapapeles para pegar en CCO.', 'info');
+          });
+        } else if (gmail.truncated) {
+          ui.showToast('Demasiados destinatarios para la URL; usa "Copiar correos" para pegarlos en CCO.', 'info');
+        }
+
+        window.open(gmail.url, '_blank', 'noopener,noreferrer');
+      },
+
+      copyVisibleStudentEmails: function () {
+        const result = this.getParticipationResult();
+        if (result.visibleStudentEmails.length === 0) {
+          ui.showToast('No hay correos de estudiantes visibles para copiar.', 'info');
+          return;
+        }
+        const text = result.visibleStudentEmails.join(', ');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            ui.showToast(result.visibleStudentEmails.length + ' correos copiados al portapapeles.', 'success');
+          });
+        } else {
+          ui.showToast('Portapapeles no disponible en este navegador.', 'error');
         }
       },
 
@@ -1420,35 +1755,20 @@
       },
 
       exportParticipationCSV: function () {
-        const students = (app.state.students || []).slice().sort(function (a, b) {
-          return String(a.name || '').localeCompare(String(b.name || ''));
-        });
-        const groups = (app.state.groups || []).slice().sort(function (a, b) {
-          return String(a.code || '').localeCompare(String(b.code || ''));
-        });
-        const teachers = app.state.teachers || [];
-        const showTeachers = app.state.pagination.showTeachers;
+        const result = this.getParticipationResult();
+        const groups = result.groups;
+        const rowsData = result.rows;
 
-        const responseSet = new Set();
-        (app.state.responses || []).forEach(function (r) {
-          responseSet.add(String(r.reviewerEmail) + '|' + String(r.targetGroup));
-        });
-
-        const headers = ['Nombre', 'Correo', 'Grupo'].concat(groups.map(function (g) { return String(g.code); }));
-        const rows = [];
-
-        const pushParticipant = function (name, email, group) {
-          const row = [name, email, group || ''];
-          groups.forEach(function (g) {
-            row.push(responseSet.has(String(email) + '|' + String(g.code)) ? '1' : '0');
+        const headers = ['Nombre', 'Correo', 'Grupo', 'Progreso'].concat(groups.map(function (g) { return String(g.code); }));
+        const rows = rowsData.map(function (row) {
+          const out = [row.name, row.email, row.group || '', row.completed + '/' + row.expected];
+          row.cells.forEach(function (cell) {
+            if (cell.hasResp) out.push('1');
+            else if (cell.isNA) out.push('N/A');
+            else out.push('0');
           });
-          rows.push(row);
-        };
-
-        students.forEach(function (s) { pushParticipant(s.name, s.email, s.group); });
-        if (showTeachers) {
-          teachers.forEach(function (t) { pushParticipant(t.name, t.email, 'DOCENTE'); });
-        }
+          return out;
+        });
 
         const csv = PeerReviewUtils.buildCsvContent(headers, rows);
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -1660,6 +1980,9 @@
       document.getElementById('btn-retry-init').addEventListener('click', function () { app.init(); });
 
       // Docente: controles y pestañas
+      document.getElementById('btn-open-qr-projector').addEventListener('click', function () { teacher.openQrProjector(); });
+      document.getElementById('btn-copy-webapp-url').addEventListener('click', function () { teacher.copyWebAppUrl(); });
+      document.getElementById('btn-download-webapp-qr').addEventListener('click', function () { teacher.downloadWebAppQrSvg(); });
       document.getElementById('btn-save-config').addEventListener('click', function () { teacher.saveConfig(); });
       document.querySelectorAll('.teacher-tab-btn').forEach(function (btn) {
         btn.addEventListener('click', function () { teacher.switchTab(btn.dataset.tab); });
@@ -1676,7 +1999,32 @@
 
       // Docente: participación
       document.getElementById('btn-toggle-teachers').addEventListener('click', function () { teacher.toggleParticipationTeachers(); });
+      document.getElementById('btn-notify-gmail').addEventListener('click', function () { teacher.notifyVisibleStudentsGmail(); });
+      document.getElementById('btn-copy-emails').addEventListener('click', function () { teacher.copyVisibleStudentEmails(); });
       document.getElementById('btn-export-csv').addEventListener('click', function () { teacher.exportParticipationCSV(); });
+      document.getElementById('participation-search').addEventListener('input', function (e) {
+        if (e.isComposing) return;
+        app.state.participation.searchQuery = e.target.value;
+        teacher.renderParticipationMatrix();
+      });
+      document.getElementById('participation-search').addEventListener('compositionend', function (e) {
+        app.state.participation.searchQuery = e.target.value;
+        teacher.renderParticipationMatrix();
+      });
+      document.getElementById('participation-filter-group').addEventListener('change', function (e) {
+        app.state.participation.filterGroup = e.target.value;
+        teacher.renderParticipationMatrix();
+      });
+      document.getElementById('participation-only-incomplete').addEventListener('change', function (e) {
+        app.state.participation.onlyIncomplete = e.target.checked;
+        teacher.renderParticipationMatrix();
+      });
+      document.getElementById('participation-table-header').addEventListener('click', function (e) {
+        const sortBtn = e.target.closest('button[data-part-sort]');
+        if (sortBtn) {
+          teacher.setParticipationSort(sortBtn.dataset.partSort);
+        }
+      });
 
       // Docente: diseño preguntas (delegado)
       document.getElementById('questions-container').addEventListener('click', function (e) {

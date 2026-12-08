@@ -1,0 +1,493 @@
+<script>
+  (function () {
+    'use strict';
+
+    // Tablas ISO/IEC 18004 para nivel de corrección L (versiones 1..10, hasta 271 bytes UTF-8)
+    const LEVEL_L_SPECS = [
+      null,
+      [26, 7, 1, 19, 0, 0],     // V1  (21x21, max 17 bytes)
+      [44, 10, 1, 34, 0, 0],    // V2  (25x25, max 32 bytes)
+      [70, 15, 1, 55, 0, 0],    // V3  (29x29, max 53 bytes)
+      [100, 20, 1, 80, 0, 0],   // V4  (33x33, max 78 bytes)
+      [134, 26, 1, 108, 0, 0],  // V5  (37x37, max 106 bytes)
+      [172, 18, 2, 68, 0, 0],   // V6  (41x41, max 134 bytes)
+      [196, 20, 2, 78, 0, 0],   // V7  (45x45, max 154 bytes)
+      [242, 24, 2, 97, 0, 0],   // V8  (49x49, max 192 bytes)
+      [292, 30, 2, 116, 0, 0],  // V9  (53x53, max 230 bytes)
+      [346, 18, 2, 68, 2, 69]   // V10 (57x57, max 271 bytes)
+    ];
+
+    const ALIGN_POSITIONS = [
+      null,
+      [],
+      [6, 18],
+      [6, 22],
+      [6, 26],
+      [6, 30],
+      [6, 34],
+      [6, 22, 38],
+      [6, 24, 42],
+      [6, 26, 46],
+      [6, 28, 50]
+    ];
+
+    const GF_EXP = new Array(512);
+    const GF_LOG = new Array(256);
+    (function initGalois() {
+      let x = 1;
+      for (let i = 0; i < 255; i++) {
+        GF_EXP[i] = x;
+        GF_LOG[x] = i;
+        x <<= 1;
+        if (x & 0x100) x ^= 0x11d;
+      }
+      for (let i = 255; i < 512; i++) {
+        GF_EXP[i] = GF_EXP[i - 255];
+      }
+    })();
+
+    function gfMul(a, b) {
+      if (a === 0 || b === 0) return 0;
+      return GF_EXP[GF_LOG[a] + GF_LOG[b]];
+    }
+
+    function rsGeneratorPoly(degree) {
+      let poly = [1];
+      for (let i = 0; i < degree; i++) {
+        const next = new Array(poly.length + 1).fill(0);
+        const factor = GF_EXP[i];
+        for (let j = 0; j < poly.length; j++) {
+          next[j] ^= poly[j];
+          next[j + 1] ^= gfMul(poly[j], factor);
+        }
+        poly = next;
+      }
+      return poly;
+    }
+
+    function rsRemainder(data, ecCount) {
+      const gen = rsGeneratorPoly(ecCount);
+      const res = new Array(ecCount).fill(0);
+      for (let i = 0; i < data.length; i++) {
+        const factor = data[i] ^ res[0];
+        res.shift();
+        res.push(0);
+        if (factor !== 0) {
+          for (let j = 0; j < ecCount; j++) {
+            res[j] ^= gfMul(gen[j + 1], factor);
+          }
+        }
+      }
+      return res;
+    }
+
+    function utf8Bytes(str) {
+      const encoded = unescape(encodeURIComponent(String(str || '')));
+      const bytes = [];
+      for (let i = 0; i < encoded.length; i++) {
+        bytes.push(encoded.charCodeAt(i));
+      }
+      return bytes;
+    }
+
+    function selectVersion(byteLen) {
+      for (let v = 1; v < LEVEL_L_SPECS.length; v++) {
+        const spec = LEVEL_L_SPECS[v];
+        const totalData = spec[2] * spec[3] + spec[4] * spec[5];
+        const countBits = v < 10 ? 8 : 16;
+        const capBytes = Math.floor((totalData * 8 - 4 - countBits) / 8);
+        if (byteLen <= capBytes) return v;
+      }
+      throw new Error('Texto demasiado largo para el generador QR integrado (máx. 271 bytes).');
+    }
+
+    function buildCodewords(bytes, version) {
+      const spec = LEVEL_L_SPECS[version];
+      const totalData = spec[2] * spec[3] + spec[4] * spec[5];
+      const bits = [];
+
+      const pushBits = function (val, len) {
+        for (let i = len - 1; i >= 0; i--) {
+          bits.push((val >>> i) & 1);
+        }
+      };
+
+      // Modo Byte (0100) + longitud + datos
+      pushBits(4, 4);
+      pushBits(bytes.length, version < 10 ? 8 : 16);
+      for (let i = 0; i < bytes.length; i++) {
+        pushBits(bytes[i], 8);
+      }
+
+      const maxBits = totalData * 8;
+      const termLen = Math.min(4, maxBits - bits.length);
+      pushBits(0, termLen);
+      while (bits.length % 8 !== 0) bits.push(0);
+
+      const dataCodewords = [];
+      for (let i = 0; i < bits.length; i += 8) {
+        let b = 0;
+        for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+        dataCodewords.push(b);
+      }
+
+      const padBytes = [0xec, 0x11];
+      let pIdx = 0;
+      while (dataCodewords.length < totalData) {
+        dataCodewords.push(padBytes[pIdx % 2]);
+        pIdx++;
+      }
+
+      // Dividir en bloques e intercalar datos + EC
+      const ecCount = spec[1];
+      const g1Blocks = spec[2];
+      const g1Len = spec[3];
+      const g2Blocks = spec[4];
+      const g2Len = spec[5];
+
+      const dataBlocks = [];
+      const ecBlocks = [];
+      let offset = 0;
+
+      for (let b = 0; b < g1Blocks; b++) {
+        const blk = dataCodewords.slice(offset, offset + g1Len);
+        offset += g1Len;
+        dataBlocks.push(blk);
+        ecBlocks.push(rsRemainder(blk, ecCount));
+      }
+      for (let b = 0; b < g2Blocks; b++) {
+        const blk = dataCodewords.slice(offset, offset + g2Len);
+        offset += g2Len;
+        dataBlocks.push(blk);
+        ecBlocks.push(rsRemainder(blk, ecCount));
+      }
+
+      const result = [];
+      const maxDataLen = Math.max(g1Len, g2Len);
+      for (let i = 0; i < maxDataLen; i++) {
+        for (let b = 0; b < dataBlocks.length; b++) {
+          if (i < dataBlocks[b].length) result.push(dataBlocks[b][i]);
+        }
+      }
+      for (let i = 0; i < ecCount; i++) {
+        for (let b = 0; b < ecBlocks.length; b++) {
+          result.push(ecBlocks[b][i]);
+        }
+      }
+      return result;
+    }
+
+    function createMatrix(version) {
+      const size = version * 4 + 17;
+      const modules = new Array(size);
+      const isFunc = new Array(size);
+      for (let r = 0; r < size; r++) {
+        modules[r] = new Array(size).fill(0);
+        isFunc[r] = new Array(size).fill(false);
+      }
+      return { size: size, modules: modules, isFunc: isFunc };
+    }
+
+    function setFunctionModule(mat, r, c, val) {
+      mat.modules[r][c] = val ? 1 : 0;
+      mat.isFunc[r][c] = true;
+    }
+
+    function drawFinder(mat, topRow, leftCol) {
+      for (let dr = -1; dr <= 7; dr++) {
+        const r = topRow + dr;
+        if (r < 0 || r >= mat.size) continue;
+        for (let dc = -1; dc <= 7; dc++) {
+          const c = leftCol + dc;
+          if (c < 0 || c >= mat.size) continue;
+          const isBorder = dr === -1 || dr === 7 || dc === -1 || dc === 7;
+          const isOuter = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+          const isInner = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+          setFunctionModule(mat, r, c, !isBorder && (isOuter || isInner));
+        }
+      }
+    }
+
+    function drawAlignment(mat, centerR, centerC) {
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) {
+          const dist = Math.max(Math.abs(dr), Math.abs(dc));
+          setFunctionModule(mat, centerR + dr, centerC + dc, dist !== 1);
+        }
+      }
+    }
+
+    function computeFormatBits(maskIdx) {
+      // Nivel L = 01
+      const data = (1 << 3) | (maskIdx & 7);
+      let rem = data << 10;
+      const gen = 0x537;
+      for (let i = 14; i >= 10; i--) {
+        if ((rem >>> i) & 1) {
+          rem ^= gen << (i - 10);
+        }
+      }
+      return ((data << 10) | rem) ^ 0x5412;
+    }
+
+    function computeVersionBits(version) {
+      let rem = version << 12;
+      const gen = 0x1f25;
+      for (let i = 17; i >= 12; i--) {
+        if ((rem >>> i) & 1) {
+          rem ^= gen << (i - 12);
+        }
+      }
+      return (version << 12) | rem;
+    }
+
+    function drawFunctionPatterns(mat, version) {
+      const s = mat.size;
+      drawFinder(mat, 0, 0);
+      drawFinder(mat, 0, s - 7);
+      drawFinder(mat, s - 7, 0);
+
+      const centers = ALIGN_POSITIONS[version] || [];
+      for (let i = 0; i < centers.length; i++) {
+        for (let j = 0; j < centers.length; j++) {
+          const cr = centers[i];
+          const cc = centers[j];
+          if ((cr <= 8 && cc <= 8) || (cr <= 8 && cc >= s - 9) || (cr >= s - 9 && cc <= 8)) {
+            continue;
+          }
+          drawAlignment(mat, cr, cc);
+        }
+      }
+
+      for (let i = 8; i < s - 8; i++) {
+        const dark = (i % 2) === 0;
+        if (!mat.isFunc[6][i]) setFunctionModule(mat, 6, i, dark);
+        if (!mat.isFunc[i][6]) setFunctionModule(mat, i, 6, dark);
+      }
+
+      // Módulo oscuro fijo + reserva de área de formato
+      setFunctionModule(mat, 4 * version + 9, 8, 1);
+
+      for (let i = 0; i < 15; i++) {
+        const rA = i < 6 ? i : (i < 8 ? i + 1 : 8);
+        const cA = i < 8 ? 8 : 14 - i;
+        setFunctionModule(mat, rA, cA, 0);
+
+        const rB = i < 8 ? 8 : s - 15 + i;
+        const cB = i < 8 ? s - 1 - i : 8;
+        setFunctionModule(mat, rB, cB, 0);
+      }
+
+      if (version >= 7) {
+        const verBits = computeVersionBits(version);
+        for (let i = 0; i < 18; i++) {
+          const bit = (verBits >>> i) & 1;
+          const r = Math.floor(i / 3);
+          const c = s - 11 + (i % 3);
+          setFunctionModule(mat, r, c, bit);
+          setFunctionModule(mat, c, r, bit);
+        }
+      }
+    }
+
+    function placeDataCodewords(mat, codewords) {
+      const s = mat.size;
+      let bitIdx = 0;
+      const totalBits = codewords.length * 8;
+      let upward = true;
+
+      for (let right = s - 1; right >= 1; right -= 2) {
+        if (right === 6) right = 5;
+        for (let step = 0; step < s; step++) {
+          const r = upward ? (s - 1 - step) : step;
+          for (let dx = 0; dx < 2; dx++) {
+            const c = right - dx;
+            if (!mat.isFunc[r][c]) {
+              let bit = 0;
+              if (bitIdx < totalBits) {
+                bit = (codewords[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1;
+                bitIdx++;
+              }
+              mat.modules[r][c] = bit;
+            }
+          }
+        }
+        upward = !upward;
+      }
+    }
+
+    function applyMaskAndFormat(mat, maskIdx) {
+      const s = mat.size;
+      for (let r = 0; r < s; r++) {
+        for (let c = 0; c < s; c++) {
+          if (mat.isFunc[r][c]) continue;
+          let invert = false;
+          switch (maskIdx) {
+            case 0: invert = ((r + c) % 2) === 0; break;
+            case 1: invert = (r % 2) === 0; break;
+            case 2: invert = (c % 3) === 0; break;
+            case 3: invert = ((r + c) % 3) === 0; break;
+            case 4: invert = ((Math.floor(r / 2) + Math.floor(c / 3)) % 2) === 0; break;
+            case 5: invert = ((r * c) % 2 + (r * c) % 3) === 0; break;
+            case 6: invert = (((r * c) % 2 + (r * c) % 3) % 2) === 0; break;
+            case 7: invert = (((r + c) % 2 + (r * c) % 3) % 2) === 0; break;
+          }
+          if (invert) mat.modules[r][c] ^= 1;
+        }
+      }
+
+      const fmt = computeFormatBits(maskIdx);
+      for (let i = 0; i < 15; i++) {
+        const bit = (fmt >>> i) & 1;
+        const rA = i < 6 ? i : (i < 8 ? i + 1 : 8);
+        const cA = i < 8 ? 8 : 14 - i;
+        mat.modules[rA][cA] = bit;
+
+        const rB = i < 8 ? 8 : s - 15 + i;
+        const cB = i < 8 ? s - 1 - i : 8;
+        mat.modules[rB][cB] = bit;
+      }
+    }
+
+    function penaltyScore(modules) {
+      const s = modules.length;
+      let score = 0;
+
+      // Regla 1: rachas horizontales y verticales >= 5
+      for (let r = 0; r < s; r++) {
+        let runH = 1;
+        let runV = 1;
+        for (let c = 1; c < s; c++) {
+          if (modules[r][c] === modules[r][c - 1]) runH++;
+          else {
+            if (runH >= 5) score += 3 + (runH - 5);
+            runH = 1;
+          }
+          if (modules[c][r] === modules[c - 1][r]) runV++;
+          else {
+            if (runV >= 5) score += 3 + (runV - 5);
+            runV = 1;
+          }
+        }
+        if (runH >= 5) score += 3 + (runH - 5);
+        if (runV >= 5) score += 3 + (runV - 5);
+      }
+
+      // Regla 2: bloques 2x2 iguales
+      for (let r = 0; r < s - 1; r++) {
+        for (let c = 0; c < s - 1; c++) {
+          const v = modules[r][c];
+          if (v === modules[r][c + 1] && v === modules[r + 1][c] && v === modules[r + 1][c + 1]) {
+            score += 3;
+          }
+        }
+      }
+
+      // Regla 3: patrones 1:1:3:1:1 con 4 blancos antes o después
+      const checkLine = function (getter) {
+        let pen = 0;
+        for (let i = 0; i <= s - 11; i++) {
+          let mA = true;
+          let mB = true;
+          const pA = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
+          const pB = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1];
+          for (let k = 0; k < 11; k++) {
+            const val = getter(i + k);
+            if (val !== pA[k]) mA = false;
+            if (val !== pB[k]) mB = false;
+          }
+          if (mA || mB) pen += 40;
+        }
+        return pen;
+      };
+      for (let r = 0; r < s; r++) {
+        score += checkLine(function (c) { return modules[r][c]; });
+        score += checkLine(function (c) { return modules[c][r]; });
+      }
+
+      // Regla 4: proporción de módulos oscuros respecto al 50%
+      let darkCount = 0;
+      for (let r = 0; r < s; r++) {
+        for (let c = 0; c < s; c++) {
+          if (modules[r][c]) darkCount++;
+        }
+      }
+      const pct = (darkCount * 100) / (s * s);
+      const steps = Math.floor(Math.abs(pct - 50) / 5);
+      score += steps * 10;
+
+      return score;
+    }
+
+    function encodeMatrix(text) {
+      const bytes = utf8Bytes(text);
+      const version = selectVersion(bytes.length);
+      const codewords = buildCodewords(bytes, version);
+
+      let bestMat = null;
+      let bestScore = Infinity;
+
+      for (let mask = 0; mask < 8; mask++) {
+        const mat = createMatrix(version);
+        drawFunctionPatterns(mat, version);
+        placeDataCodewords(mat, codewords);
+        applyMaskAndFormat(mat, mask);
+        const sc = penaltyScore(mat.modules);
+        if (sc < bestScore) {
+          bestScore = sc;
+          bestMat = mat;
+        }
+      }
+
+      return {
+        version: version,
+        size: bestMat.size,
+        modules: bestMat.modules
+      };
+    }
+
+    function escapeAttr(val) {
+      return String(val === null || val === undefined ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function toSvgMarkup(text, opts) {
+      const o = opts || {};
+      const quiet = typeof o.quietZone === 'number' ? o.quietZone : 4;
+      const qr = encodeMatrix(text);
+      const total = qr.size + quiet * 2;
+      const pathParts = [];
+
+      for (let r = 0; r < qr.size; r++) {
+        let c = 0;
+        while (c < qr.size) {
+          if (!qr.modules[r][c]) {
+            c++;
+            continue;
+          }
+          const startC = c;
+          while (c < qr.size && qr.modules[r][c]) c++;
+          const runLen = c - startC;
+          pathParts.push('M' + (startC + quiet) + ',' + (r + quiet) + 'h' + runLen + 'v1h-' + runLen + 'z');
+        }
+      }
+
+      const label = o.ariaLabel || ('Código QR para ' + text);
+      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + total + ' ' + total +
+        '" shape-rendering="crispEdges" role="img" aria-label="' + escapeAttr(label) + '">' +
+        '<rect width="' + total + '" height="' + total + '" fill="#ffffff"></rect>' +
+        '<path d="' + pathParts.join('') + '" fill="#0f172a"></path>' +
+        '</svg>';
+    }
+
+    if (typeof window !== 'undefined') {
+      window.PeerReviewQr = {
+        encodeMatrix: encodeMatrix,
+        toSvgMarkup: toSvgMarkup
+      };
+    }
+  })();
+</script>

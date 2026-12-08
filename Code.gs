@@ -9,7 +9,9 @@
  */
 function doGet(e) {
   const config = Model_.getConfig_(false);
-  return HtmlService.createTemplateFromFile('index')
+  const template = HtmlService.createTemplateFromFile('index');
+  template.initialQrMode = Boolean(e && e.parameter && String(e.parameter.qr) === '1');
+  return template
     .evaluate()
     .setTitle(config.appTitle || DEFAULT_CONFIG_.appTitle)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -22,12 +24,56 @@ function doGet(e) {
 function onOpen(e) {
   SpreadsheetApp.getUi()
     .createMenu('🎮 Peer Review')
+    .addItem('🌐 Abrir / Proyectar WebApp', 'menuOpenWebAppDialog')
+    .addItem('🚀 Configurar URL de WebApp', 'menuShowDeployDialog')
+    .addSeparator()
     .addItem('Panel de administración', 'menuOpenAdminModal')
     .addItem('Inicializar / Reparar hojas', 'menuSetupSheets')
     .addItem('Limpiar caché de ajustes', 'menuClearCache')
     .addSeparator()
     .addItem('ℹ️ Acerca de Peer Review', 'menuShowAboutDialog')
     .addToUi();
+}
+
+/**
+ * Abre o proyecta mediante QR la WebApp si hay URL guardada; si no, abre el asistente de despliegue.
+ */
+function menuOpenWebAppDialog() {
+  assertSpreadsheetAdmin_('menuOpenWebAppDialog');
+  const url = Model_.getSavedWebAppUrl_();
+  if (!url) {
+    menuShowDeployDialog();
+    return;
+  }
+  const cfg = Model_.getConfig_(false);
+  const template = HtmlService.createTemplateFromFile('OpenWebAppDialog');
+  template.webAppUrl = url;
+  template.projectorUrl = url + (url.indexOf('?') === -1 ? '?qr=1' : '&qr=1');
+  template.appName = cfg.appTitle || APP_NAME_;
+  template.accentColor = validateHexColor_(cfg.primaryColor, DEFAULT_CONFIG_.primaryColor);
+  const output = template.evaluate()
+    .setWidth(540)
+    .setHeight(650);
+  SpreadsheetApp.getUi().showModalDialog(output, ' ');
+}
+
+/**
+ * Abre el asistente de despliegue para registrar la URL /exec de la WebApp.
+ */
+function menuShowDeployDialog() {
+  const adminEmail = assertSpreadsheetAdmin_('menuShowDeployDialog');
+  const cfg = Model_.getConfig_(false);
+  const token = createAdminDialogToken_(adminEmail);
+  const template = HtmlService.createTemplateFromFile('DeployDialog');
+  template.currentUrl = Model_.getSavedWebAppUrl_();
+  template.appName = cfg.appTitle || APP_NAME_;
+  template.accentColor = validateHexColor_(cfg.primaryColor, DEFAULT_CONFIG_.primaryColor);
+  template.editorUrl = 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit';
+  template.dialogToken = token;
+  const output = template.evaluate()
+    .setWidth(620)
+    .setHeight(690);
+  SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
 /**
@@ -55,6 +101,20 @@ function menuShowAboutDialog() {
  */
 function menuOpenAdminModal() {
   const adminEmail = assertSpreadsheetAdmin_('menuOpenAdminModal');
+  const token = createAdminDialogToken_(adminEmail);
+
+  const template = HtmlService.createTemplateFromFile('AdminModal');
+  template.dialogToken = token;
+  const output = template.evaluate()
+    .setWidth(580)
+    .setHeight(610);
+  SpreadsheetApp.getUi().showModalDialog(output, 'Administración · Peer Review');
+}
+
+/**
+ * Genera y almacena un token efímero de diálogo vinculado al administrador real.
+ */
+function createAdminDialogToken_(adminEmail) {
   const token = Utilities.getUuid();
   const payload = JSON.stringify({
     email: adminEmail,
@@ -66,13 +126,7 @@ function menuOpenAdminModal() {
     payload,
     CACHE_CONFIG_.DIALOG_TOKEN_TTL_SEC
   );
-
-  const template = HtmlService.createTemplateFromFile('AdminModal');
-  template.dialogToken = token;
-  const output = template.evaluate()
-    .setWidth(580)
-    .setHeight(610);
-  SpreadsheetApp.getUi().showModalDialog(output, 'Administración · Peer Review');
+  return token;
 }
 
 /**
@@ -143,6 +197,14 @@ function apiAdminSaveMaintenance(dialogToken, payload) {
     success: true,
     config: updated
   };
+}
+
+/**
+ * RPC Modal Despliegue: valida y guarda la URL /exec de la WebApp.
+ */
+function apiAdminSaveWebAppUrl(dialogToken, url) {
+  const adminEmail = assertAdminDialogCall_(dialogToken, 'apiAdminSaveWebAppUrl');
+  return Model_.saveWebAppUrl_(url, adminEmail);
 }
 
 /**
@@ -227,7 +289,8 @@ function apiGetTeacherDashboard() {
     questions: Model_.getQuestions_(),
     responses: Model_.getAllResponses_(),
     teachers: Model_.getTeachersData_(),
-    config: getTeacherSettings_(ctx.config)
+    config: getTeacherSettings_(ctx.config),
+    webAppUrl: Model_.getSavedWebAppUrl_()
   };
 }
 

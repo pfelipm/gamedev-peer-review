@@ -89,8 +89,10 @@ const LIMITS_ = Object.freeze({
   MAX_AUDIT_DETAILS: 500
 });
 
+const PROP_WEBAPP_URL_ = 'WEBAPP_URL';
+
 const ALLOWED_QUESTION_TYPES_ = Object.freeze(['SCALE_1_10', 'TEXT']);
-const ALLOWED_INCLUDES_ = Object.freeze(['css', 'js', 'DialogStyles']);
+const ALLOWED_INCLUDES_ = Object.freeze(['css', 'js', 'DialogStyles', 'QrCodeScript']);
 
 /**
  * Normaliza un correo electrónico y valida una estructura mínima válida.
@@ -155,6 +157,29 @@ function validateHttpsUrl_(val, strict) {
   if (!isValid) {
     if (strict) {
       throw new Error('URL no válida: solo se permiten enlaces https:// sin espacios ni caracteres especiales.');
+    }
+    return '';
+  }
+  return s;
+}
+
+/**
+ * Valida una URL de implementación de Google Apps Script WebApp (/exec o /dev).
+ */
+function validateWebAppUrl_(val, strict) {
+  const s = normalizeText_(val);
+  if (!s) return '';
+  const isAppsScriptHost =
+    s.indexOf('https://script.google.com/macros/s/') === 0 ||
+    s.indexOf('https://script.google.com/a/') === 0;
+  const isValid =
+    s.length <= LIMITS_.MAX_URL_LENGTH &&
+    !/[\s<>"']/.test(s) &&
+    isAppsScriptHost &&
+    /\/(?:exec|dev)$/.test(s);
+  if (!isValid) {
+    if (strict) {
+      throw new Error('La URL debe comenzar por https://script.google.com/macros/s/ o https://script.google.com/a/... y terminar en /exec.');
     }
     return '';
   }
