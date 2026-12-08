@@ -53,7 +53,7 @@ function menuOpenWebAppDialog() {
   template.accentColor = validateHexColor_(cfg.primaryColor, DEFAULT_CONFIG_.primaryColor);
   const output = template.evaluate()
     .setWidth(540)
-    .setHeight(650);
+    .setHeight(555);
   SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
@@ -72,7 +72,7 @@ function menuShowDeployDialog() {
   template.dialogToken = token;
   const output = template.evaluate()
     .setWidth(620)
-    .setHeight(690);
+    .setHeight(605);
   SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
@@ -109,7 +109,7 @@ function menuOpenAdminModal() {
   template.accentColor = validateHexColor_(cfg.primaryColor, DEFAULT_CONFIG_.primaryColor);
   const output = template.evaluate()
     .setWidth(580)
-    .setHeight(640);
+    .setHeight(700);
   SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
