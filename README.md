@@ -8,6 +8,7 @@
 [![Google Sheets](https://img.shields.io/badge/Google%20Sheets-Backend-34A853?logo=googlesheets&logoColor=white)](https://workspace.google.com/products/sheets/)
 ![Arquitectura Zero Trust](https://img.shields.io/badge/Arquitectura-Zero%20Trust-4f46e5)
 ![UI Mobile-First · 0 CDNs](https://img.shields.io/badge/UI-Mobile--First%20%C2%B7%200%20CDNs-0f172a)
+[![Licencia GNU GPL v3.0](https://img.shields.io/badge/Licencia-GNU%20GPL%20v3.0-blue.svg)](LICENSE)
 [![Verificación CI](https://github.com/pfelipm/gamedev-peer-review/actions/workflows/verify.yml/badge.svg)](https://github.com/pfelipm/gamedev-peer-review/actions/workflows/verify.yml)
 
 Aplicación web autocontenida en **Google Apps Script (`HtmlService`)** ligada a **Google Sheets** para gestionar sesiones presenciales de *playtesting* y evaluación entre pares de proyectos de videojuegos, optimizada para **uso desde teléfono móvil** (alumnado) y panel de control en tiempo real (profesorado).
@@ -179,7 +180,8 @@ flowchart TD
 │   └── verify_gamedev_peer_review.js # Gate de verificación Node.js sin dependencias
 ├── .clasp.json.example              # Plantilla segura de enlace local para clasp
 ├── .claspignore                     # Allowlist estricta para clasp push
-└── .gitignore                       # Exclusión de credenciales, IDs y archivos locales
+├── .gitignore                       # Exclusión de credenciales, IDs y archivos locales
+└── LICENSE                          # Licencia GNU GPL v3.0
 ```
 
 ---
@@ -256,3 +258,9 @@ Comprueba automáticamente:
 ## Agradecimientos
 
 Un agradecimiento muy especial a mis **estudiantes del curso 2025/26**, para quienes preparé esta aplicación y a quienes recuerdo con especial cariño por coincidir con mi reincorporación a la docencia universitaria como profesor asociado tras casi 15 años fuera de ella. Sus sesiones de *playtesting* y su entusiasmo fueron el mejor impulso para dar forma a esta herramienta.
+
+---
+
+## Licencia y autoría
+
+Desarrollado por **Pablo Felip** ([@pfelipm](https://pablofelip.online/sobre-mi/)) bajo licencia **GNU GPL v3.0** ([LICENSE](LICENSE)).
