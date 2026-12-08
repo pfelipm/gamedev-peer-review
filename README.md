@@ -8,7 +8,7 @@
 [![Google Sheets](https://img.shields.io/badge/Google%20Sheets-Backend-34A853?logo=googlesheets&logoColor=white)](https://workspace.google.com/products/sheets/)
 ![Arquitectura Zero Trust](https://img.shields.io/badge/Arquitectura-Zero%20Trust-4f46e5)
 ![UI Mobile-First · 0 CDNs](https://img.shields.io/badge/UI-Mobile--First%20%C2%B7%200%20CDNs-0f172a)
-[![Verificación CI](https://github.com/pfelipm/gamedev-peer-review/actions/workflows/verify.yml/badge.svg?branch=v2)](https://github.com/pfelipm/gamedev-peer-review/actions/workflows/verify.yml)
+[![Verificación CI](https://github.com/pfelipm/gamedev-peer-review/actions/workflows/verify.yml/badge.svg)](https://github.com/pfelipm/gamedev-peer-review/actions/workflows/verify.yml)
 
 Aplicación web autocontenida en **Google Apps Script (`HtmlService`)** ligada a **Google Sheets** para gestionar sesiones presenciales de *playtesting* y evaluación entre pares de proyectos de videojuegos, optimizada para **uso desde teléfono móvil** (alumnado) y panel de control en tiempo real (profesorado).
 
