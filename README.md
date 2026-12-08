@@ -17,15 +17,20 @@ Aplicación web autocontenida en **Google Apps Script (`HtmlService`)** ligada a
 ---
 config:
   flowchart:
-    wrappingWidth: 180
+    wrappingWidth: 260
     padding: 14
 ---
-flowchart LR
-  U["Navegador móvil o escritorio<br/>(Alumnado / Profesorado)"] -->|"google.script.run<br/>api*"| W["Code.gs<br/>(WebApp + Guardias)"]
-  S["Menú Google Sheets<br/>(onOpen)"] -->|"assertSpreadsheetAdmin_<br/>+ dialogToken"| M["AdminModal.html<br/>(Panel de mantenimiento)"]
-  W -->|"resolveIdentity_<br/>evaluateAccess_"| D["Model_.gs<br/>(ScriptLock + Caché)"]
+flowchart TD
+  U["Navegador móvil o escritorio<br/>(Alumnado / Profesorado)"]
+  S["Menú Google Sheets<br/>(onOpen)"]
+
+  U -->|"google.script.run · api*"| W["Code.gs<br/>(WebApp + Guardias Zero Trust)"]
+  S -->|"assertSpreadsheetAdmin_<br/>+ dialogToken"| M["AdminModal.html / AboutDialog.html<br/>(Administración y atribución)"]
+
+  W -->|"resolveIdentity_<br/>evaluateAccess_"| D["Model_.gs<br/>(ScriptLock + ScriptCache)"]
   M -->|"apiAdmin*"| D
-  D -->|"Lectura / Escritura atómica<br/>+ Anti-Formula Injection"| SH["Google Sheets<br/>(Config, Profesorado, Grupos,<br/>Estudiantes, Preguntas,<br/>Respuestas, Auditoría)"]
+
+  D -->|"Lectura / Escritura atómica<br/>+ Anti-Formula Injection"| SH["Google Sheets<br/>Config · Profesorado · Grupos · Estudiantes<br/>Preguntas · Respuestas · Auditoría"]
 ```
 
 ---
