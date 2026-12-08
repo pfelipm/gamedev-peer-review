@@ -349,16 +349,23 @@ function apiSaveStudents(students) {
  * API WebApp (Docente): obtiene el informe de un grupo específico.
  */
 function apiGetGroupReport(groupCode) {
-  requireTeacherAccess_('apiGetGroupReport', false);
+  const ctx = requireTeacherAccess_('apiGetGroupReport', false);
   const cleanCode = normalizeText_(groupCode, 40);
   if (!cleanCode) {
     throw new Error('Código de grupo obligatorio.');
   }
-  return {
+  const questions = Model_.getQuestions_();
+  const showClassAverage = Boolean(ctx.config.showClassAverage);
+  const payload = {
     groupCode: cleanCode,
-    questions: Model_.getQuestions_(),
-    feedback: Model_.getResponsesForGroup_(cleanCode, true, false)
+    questions: questions,
+    feedback: Model_.getResponsesForGroup_(cleanCode, true, false),
+    showClassAverage: showClassAverage
   };
+  if (showClassAverage) {
+    payload.classAverages = Model_.getGlobalScaleAverages_(questions);
+  }
+  return payload;
 }
 
 /**
@@ -439,14 +446,21 @@ function apiGetMyGroupFeedback() {
   }
 
   const includeTeacherFlag = Boolean(ctx.config.highlightTeacherFeedback);
+  const showClassAverage = Boolean(ctx.config.showClassAverage);
+  const questions = Model_.getQuestions_();
   const feedback = Model_.getResponsesForGroup_(ctx.student.group, includeTeacherFlag, true);
 
-  return {
+  const payload = {
     group: ctx.student.group,
     feedback: feedback,
-    questions: Model_.getQuestions_(),
-    highlightTeacherFeedback: includeTeacherFlag
+    questions: questions,
+    highlightTeacherFeedback: includeTeacherFlag,
+    showClassAverage: showClassAverage
   };
+  if (showClassAverage) {
+    payload.classAverages = Model_.getGlobalScaleAverages_(questions);
+  }
+  return payload;
 }
 
 // ==========================================

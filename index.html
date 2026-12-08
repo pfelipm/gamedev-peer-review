@@ -90,6 +90,10 @@
                 <input type="checkbox" id="toggle-highlight-teacher">
                 <span>Destacar feedback docente</span>
               </label>
+              <label class="toggle-label">
+                <input type="checkbox" id="toggle-show-class-average">
+                <span>Mostrar media global de todos los grupos</span>
+              </label>
             </div>
             <div class="row-wrap">
               <button type="button" id="btn-open-qr-projector" class="btn">📱 Proyectar QR</button>
@@ -335,6 +339,16 @@
         <section class="card">
           <h2 style="margin:0 0 8px;font-size:22px;font-weight:800;">Radar de valoración</h2>
           <p id="student-feedback-subtitle" style="margin:0 0 12px;font-size:14px;color:var(--text-muted);"></p>
+          <div id="student-radar-toolbar" class="radar-toolbar hidden">
+            <div class="radar-legend" aria-label="Leyenda del gráfico">
+              <span class="legend-item"><span class="legend-dot" aria-hidden="true"></span>Este grupo</span>
+              <span id="student-legend-avg" class="legend-item"><span class="legend-dash" aria-hidden="true"></span>Media global</span>
+            </div>
+            <label class="toggle-label radar-avg-toggle">
+              <input type="checkbox" id="student-toggle-class-avg" checked>
+              <span>Comparar con media de todos los grupos</span>
+            </label>
+          </div>
           <div id="student-radar-container" class="radar-wrap"></div>
           <div id="student-score-summary" class="score-summary-grid"></div>
         </section>
@@ -356,6 +370,16 @@
       </div>
       <div class="modal-body stack-lg">
         <div class="card" style="background:var(--bg);">
+          <div id="teacher-radar-toolbar" class="radar-toolbar hidden">
+            <div class="radar-legend" aria-label="Leyenda del gráfico">
+              <span class="legend-item"><span class="legend-dot" aria-hidden="true"></span>Este grupo</span>
+              <span id="teacher-legend-avg" class="legend-item"><span class="legend-dash" aria-hidden="true"></span>Media global</span>
+            </div>
+            <label class="toggle-label radar-avg-toggle">
+              <input type="checkbox" id="teacher-toggle-class-avg" checked>
+              <span>Comparar con media de todos los grupos</span>
+            </label>
+          </div>
           <div id="teacher-radar-container" class="radar-wrap"></div>
           <div id="teacher-score-summary" class="score-summary-grid"></div>
         </div>

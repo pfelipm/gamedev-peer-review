@@ -785,6 +785,68 @@ const Model_ = {
   },
 
   /**
+   * Calcula las medias globales (media no ponderada de las medias de grupo)
+   * por cada pregunta de escala numérica (1-10).
+   */
+  getGlobalScaleAverages_: function (questions) {
+    const qList = Array.isArray(questions) ? questions : this.getQuestions_();
+    const scaleIds = new Set();
+    qList.forEach(function (q) {
+      if (q && q.type === 'SCALE_1_10' && q.id) {
+        scaleIds.add(String(q.id));
+      }
+    });
+    if (scaleIds.size === 0) return {};
+
+    const sheet = this.getDb_().getSheetByName(SHEET_NAMES_.RESPONSES);
+    if (!sheet) return {};
+
+    const data = sheet.getDataRange().getValues();
+    const accByQuestion = {};
+
+    for (let i = 1; i < data.length; i++) {
+      const rowGroup = unsanitizeSheetString_(data[i][2]);
+      const qId = unsanitizeSheetString_(data[i][3]);
+      const rawVal = data[i][4];
+      if (!rowGroup || !scaleIds.has(qId) || rawVal === null || rawVal === undefined) continue;
+
+      const strVal = String(rawVal).trim();
+      if (!strVal) continue;
+      const num = Number(strVal);
+      if (!Number.isFinite(num) || num < 1 || num > 10) continue;
+
+      if (!accByQuestion[qId]) accByQuestion[qId] = {};
+      if (!accByQuestion[qId][rowGroup]) {
+        accByQuestion[qId][rowGroup] = { sum: 0, count: 0 };
+      }
+      accByQuestion[qId][rowGroup].sum += num;
+      accByQuestion[qId][rowGroup].count += 1;
+    }
+
+    const result = {};
+    Object.keys(accByQuestion).forEach(function (qId) {
+      const groupMap = accByQuestion[qId];
+      let sumOfGroupMeans = 0;
+      let groupCount = 0;
+      Object.keys(groupMap).forEach(function (gCode) {
+        const entry = groupMap[gCode];
+        if (entry.count > 0) {
+          sumOfGroupMeans += entry.sum / entry.count;
+          groupCount += 1;
+        }
+      });
+      if (groupCount > 0) {
+        result[qId] = {
+          avg: Number((sumOfGroupMeans / groupCount).toFixed(1)),
+          groupCount: groupCount
+        };
+      }
+    });
+
+    return result;
+  },
+
+  /**
    * Devuelve resumen de estado de las pestañas para el modal de administración en Sheets.
    */
   getAuditStatusSummary_: function () {

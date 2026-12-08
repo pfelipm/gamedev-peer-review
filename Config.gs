@@ -34,6 +34,7 @@ const DEFAULT_CONFIG_ = Object.freeze({
   showFeedback: false,
   allowSelfEval: false,
   highlightTeacherFeedback: false,
+  showClassAverage: false,
   maintenanceMode: false,
   maintenanceMessage: 'La aplicación está temporalmente en mantenimiento. Vuelve a intentarlo en unos minutos.',
   appTitle: 'Peer Review · Playtesting',
@@ -48,7 +49,8 @@ const TEACHER_EDITABLE_CONFIG_KEYS_ = Object.freeze([
   'surveyActive',
   'showFeedback',
   'allowSelfEval',
-  'highlightTeacherFeedback'
+  'highlightTeacherFeedback',
+  'showClassAverage'
 ]);
 
 const ADMIN_EDITABLE_CONFIG_KEYS_ = Object.freeze([
@@ -67,6 +69,7 @@ const BOOLEAN_CONFIG_KEYS_ = Object.freeze([
   'showFeedback',
   'allowSelfEval',
   'highlightTeacherFeedback',
+  'showClassAverage',
   'maintenanceMode'
 ]);
 
@@ -263,6 +266,7 @@ function normalizeConfigObject_(rawMap) {
   cfg.showFeedback = parseBool_(src.showFeedback, DEFAULT_CONFIG_.showFeedback);
   cfg.allowSelfEval = parseBool_(src.allowSelfEval, DEFAULT_CONFIG_.allowSelfEval);
   cfg.highlightTeacherFeedback = parseBool_(src.highlightTeacherFeedback, DEFAULT_CONFIG_.highlightTeacherFeedback);
+  cfg.showClassAverage = parseBool_(src.showClassAverage, DEFAULT_CONFIG_.showClassAverage);
   cfg.maintenanceMode = parseBool_(src.maintenanceMode, DEFAULT_CONFIG_.maintenanceMode);
 
   const maintMsg = normalizeText_(src.maintenanceMessage, LIMITS_.MAX_TEXT_LENGTH);
@@ -310,7 +314,8 @@ function getStudentSettings_(config) {
     surveyActive: Boolean(cfg.surveyActive),
     showFeedback: Boolean(cfg.showFeedback),
     allowSelfEval: Boolean(cfg.allowSelfEval),
-    highlightTeacherFeedback: Boolean(cfg.highlightTeacherFeedback)
+    highlightTeacherFeedback: Boolean(cfg.highlightTeacherFeedback),
+    showClassAverage: Boolean(cfg.showClassAverage)
   };
 }
 
@@ -328,6 +333,7 @@ function getTeacherSettings_(config) {
     showFeedback: Boolean(cfg.showFeedback),
     allowSelfEval: Boolean(cfg.allowSelfEval),
     highlightTeacherFeedback: Boolean(cfg.highlightTeacherFeedback),
+    showClassAverage: Boolean(cfg.showClassAverage),
     maintenanceMode: Boolean(cfg.maintenanceMode),
     maintenanceMessage: cfg.maintenanceMessage,
     blacklist: cfg.blacklist,

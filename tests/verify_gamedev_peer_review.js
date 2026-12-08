@@ -754,6 +754,9 @@ function runVmSecurityAndRegressionSuite() {
   gs._state.activeEmail = 'student2@uni.edu';
   const fbHidden = gs.apiGetMyGroupFeedback();
   assert.strictEqual(fbHidden.highlightTeacherFeedback, false);
+  assert.strictEqual(fbHidden.showClassAverage, false);
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(fbHidden, 'classAverages'), false,
+    'No debe exponerse classAverages cuando showClassAverage es false');
   assert.ok(fbHidden.feedback.length === 6);
   fbHidden.feedback.forEach(function (entry) {
     assert.strictEqual(Object.prototype.hasOwnProperty.call(entry, 'isTeacher'), false,
@@ -766,6 +769,32 @@ function runVmSecurityAndRegressionSuite() {
   gs._state.activeEmail = 'student2@uni.edu';
   const fbVisible = gs.apiGetMyGroupFeedback();
   assert.ok(fbVisible.feedback.some(function (entry) { return entry.isTeacher === true; }));
+
+  // 7b. Media global no ponderada entre grupos (showClassAverage)
+  // Grupo 101 tiene 2 revisiones (Q1: 9 y 10 -> media 9.5; Q2: 8 y 10 -> media 9.0)
+  // student2 (grupo 101) evalúa G01 con Q1=6, Q2=4 (media grupo G01 -> 6.0 y 4.0)
+  // Media global no ponderada esperada: Q1 = (9.5 + 6.0) / 2 = 7.75 -> 7.8 (ponderada sería 8.3); Q2 = (9.0 + 4.0) / 2 = 6.5
+  gs.apiSubmitReview('G01', [
+    { questionId: 'Q1', value: '6' },
+    { questionId: 'Q2', value: '4' },
+    { questionId: 'Q3', value: 'Buen prototipo' }
+  ]);
+
+  gs._state.activeEmail = 'teacher@uni.edu';
+  gs.apiUpdateConfig({ showClassAverage: true });
+
+  gs._state.activeEmail = 'student2@uni.edu';
+  const fbWithAvg = gs.apiGetMyGroupFeedback();
+  assert.strictEqual(fbWithAvg.showClassAverage, true);
+  assert.strictEqual(fbWithAvg.classAverages.Q1.avg, 7.8);
+  assert.strictEqual(fbWithAvg.classAverages.Q1.groupCount, 2);
+  assert.strictEqual(fbWithAvg.classAverages.Q2.avg, 6.5);
+  assert.strictEqual(fbWithAvg.classAverages.Q3, undefined);
+
+  gs._state.activeEmail = 'teacher@uni.edu';
+  const reportWithAvg = gs.apiGetGroupReport('101');
+  assert.strictEqual(reportWithAvg.showClassAverage, true);
+  assert.strictEqual(reportWithAvg.classAverages.Q1.avg, 7.8);
 
   // 8. LockService balanceado sin reentrancia
   const lockStats = gs.LockService && gs._state.getLockStats();
@@ -839,6 +868,23 @@ function runVmSecurityAndRegressionSuite() {
     [{ questionId: 'Q1', value: '9' }, { questionId: 'Q2', value: 42 }, { questionId: 'Q3', value: '8' }]
   );
   assert.ok(svg.includes('<svg') && !svg.includes('<script>'), 'Radar SVG debe renderizar y escapar etiquetas');
+  assert.ok(svg.includes('viewBox="0 0 560 390"'), 'Radar SVG debe usar viewBox panorámico ampliado');
+  assert.ok(!svg.includes('stroke-dasharray'), 'No debe pintar polígono de media global cuando está desactivado');
+
+  const svgWithAvg = utils.renderRadarSvgMarkup(
+    [{ id: 'Q1', text: 'Arte' }, { id: 'Q2', text: 'Audio' }, { id: 'Q3', text: 'Jugabilidad' }],
+    [{ questionId: 'Q1', value: '9' }, { questionId: 'Q2', value: '7' }, { questionId: 'Q3', value: '8' }],
+    {
+      showClassAverage: true,
+      classAverages: {
+        Q1: { avg: 7.5, groupCount: 4 },
+        Q2: { avg: 8.2, groupCount: 4 },
+        Q3: { avg: 6.9, groupCount: 4 }
+      }
+    }
+  );
+  assert.ok(svgWithAvg.includes('stroke-dasharray="6 4"') && svgWithAvg.includes('Media global'),
+    'Radar SVG debe superponer polígono discontinuo de media global cuando está activo');
 
   // Matriz de participación: búsqueda, filtro grupo, solo incompletos, orden y Gmail CCO
   assert.strictEqual(utils.normalizeSearchText('José Montán'), 'jose montan');

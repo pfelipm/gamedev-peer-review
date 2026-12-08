@@ -141,7 +141,7 @@
         });
       },
 
-      renderRadarSvgMarkup: function (scaleQuestions, feedback) {
+      renderRadarSvgMarkup: function (scaleQuestions, feedback, opts) {
         const stats = PeerReviewUtils.computeScaleStats(scaleQuestions, feedback);
         if (stats.length === 0) {
           return '<p style="color:#475569;font-size:14px;text-align:center;margin:16px 0;">No hay preguntas de escala numérica configuradas.</p>';
@@ -152,28 +152,47 @@
           return '<p style="color:#475569;font-size:14px;text-align:center;margin:16px 0;">Todavía no hay valoraciones numéricas registradas para este grupo.</p>';
         }
 
-        const size = 420;
-        const cx = 210;
-        const cy = 205;
-        const maxR = 112;
+        const classAverages = (opts && opts.showClassAverage && opts.classAverages && typeof opts.classAverages === 'object')
+          ? opts.classAverages
+          : null;
+
         const n = stats.length;
         const levels = [2, 4, 6, 8, 10];
 
         if (n < 3) {
           // Para 1-2 ejes, gráfico de barras SVG limpio y legible
+          const barX = 16;
+          const barW = 300;
           const barH = 26;
-          const svgH = 36 + n * 54;
+          const svgH = 36 + n * 58;
           let bars = '';
           stats.forEach(function (s, idx) {
-            const y = 18 + idx * 54;
-            const w = Math.max(0, Math.min(260, (s.avg / 10) * 260));
-            bars += '<text x="16" y="' + (y + 12) + '" font-size="13" font-weight="700" fill="#0f172a">' + PeerReviewUtils.escapeHtml(s.text) + '</text>' +
-              '<rect x="16" y="' + (y + 20) + '" width="260" height="' + barH + '" rx="8" fill="#e2e8f0"></rect>' +
-              '<rect x="16" y="' + (y + 20) + '" width="' + w.toFixed(1) + '" height="' + barH + '" rx="8" fill="var(--brand, #4f46e5)"></rect>' +
-              '<text x="288" y="' + (y + 38) + '" font-size="14" font-weight="800" fill="#0f172a">' + s.avg.toFixed(1) + ' / 10</text>';
+            const y = 18 + idx * 58;
+            const w = Math.max(0, Math.min(barW, (s.avg / 10) * barW));
+            bars += '<text x="' + barX + '" y="' + (y + 12) + '" font-size="13" font-weight="700" fill="#0f172a">' + PeerReviewUtils.escapeHtml(s.text) + '</text>' +
+              '<rect x="' + barX + '" y="' + (y + 20) + '" width="' + barW + '" height="' + barH + '" rx="8" fill="#e2e8f0"></rect>' +
+              '<rect x="' + barX + '" y="' + (y + 20) + '" width="' + w.toFixed(1) + '" height="' + barH + '" rx="8" fill="var(--brand, #4f46e5)"></rect>';
+
+            const avgEntry = classAverages && classAverages[s.id];
+            const avgVal = avgEntry ? Number(avgEntry.avg) : NaN;
+            if (Number.isFinite(avgVal) && avgVal >= 0 && avgVal <= 10) {
+              const mx = barX + (avgVal / 10) * barW;
+              const gc = avgEntry.groupCount || 0;
+              bars += '<line x1="' + mx.toFixed(1) + '" y1="' + (y + 16) + '" x2="' + mx.toFixed(1) + '" y2="' + (y + 20 + barH + 4) + '" stroke="#d97706" stroke-width="3" stroke-linecap="round">' +
+                '<title>' + PeerReviewUtils.escapeHtml('Media global (' + s.text + '): ' + avgVal.toFixed(1) + '/10 (' + gc + ' grupos)') + '</title>' +
+                '</line>';
+            }
+
+            bars += '<text x="' + (barX + barW + 12) + '" y="' + (y + 38) + '" font-size="14" font-weight="800" fill="#0f172a">' + s.avg.toFixed(1) + ' / 10</text>';
           });
-          return '<svg class="radar-svg" viewBox="0 0 380 ' + svgH + '" role="img" aria-label="Resumen gráfico de puntuaciones">' + bars + '</svg>';
+          return '<svg class="radar-svg" viewBox="0 0 460 ' + svgH + '" role="img" aria-label="Resumen gráfico de puntuaciones">' + bars + '</svg>';
         }
+
+        const viewW = 560;
+        const viewH = 390;
+        const cx = 280;
+        const cy = 195;
+        const maxR = 142;
 
         const angleFor = function (i) {
           return -Math.PI / 2 + (2 * Math.PI * i) / n;
@@ -188,11 +207,14 @@
             pts.push((cx + r * Math.cos(a)).toFixed(1) + ',' + (cy + r * Math.sin(a)).toFixed(1));
           }
           gridMarkup += '<polygon points="' + pts.join(' ') + '" fill="none" stroke="#cbd5e1" stroke-width="1"></polygon>';
-          gridMarkup += '<text x="' + (cx + 4) + '" y="' + (cy - r + 11).toFixed(1) + '" font-size="10" fill="#64748b">' + lv + '</text>';
+          gridMarkup += '<text x="' + (cx + 4) + '" y="' + (cy - r + 11).toFixed(1) + '" font-size="10.5" fill="#64748b">' + lv + '</text>';
         });
 
         let axesMarkup = '';
         const dataPts = [];
+        const avgPts = [];
+        let hasValidAvgPts = false;
+        let avgDotsMarkup = '';
         let dotsMarkup = '';
         let labelsMarkup = '';
 
@@ -209,11 +231,27 @@
           const vy = cy + vr * sin;
           dataPts.push(vx.toFixed(1) + ',' + vy.toFixed(1));
 
-          dotsMarkup += '<circle cx="' + vx.toFixed(1) + '" cy="' + vy.toFixed(1) + '" r="4.5" fill="var(--brand, #4f46e5)" stroke="#ffffff" stroke-width="2">' +
+          dotsMarkup += '<circle cx="' + vx.toFixed(1) + '" cy="' + vy.toFixed(1) + '" r="4.8" fill="var(--brand, #4f46e5)" stroke="#ffffff" stroke-width="2">' +
             '<title>' + PeerReviewUtils.escapeHtml(s.text + ': ' + s.avg.toFixed(1) + '/10 (' + s.count + ' val.)') + '</title>' +
             '</circle>';
 
-          const lr = maxR + 24;
+          const avgEntry = classAverages && classAverages[s.id];
+          const rawAvgVal = avgEntry ? Number(avgEntry.avg) : NaN;
+          if (classAverages && Number.isFinite(rawAvgVal) && rawAvgVal >= 0 && rawAvgVal <= 10) {
+            hasValidAvgPts = true;
+            const ar = (rawAvgVal / 10) * maxR;
+            const ax = cx + ar * cos;
+            const ay = cy + ar * sin;
+            avgPts.push(ax.toFixed(1) + ',' + ay.toFixed(1));
+            const gc = avgEntry.groupCount || 0;
+            avgDotsMarkup += '<circle cx="' + ax.toFixed(1) + '" cy="' + ay.toFixed(1) + '" r="3.5" fill="#d97706" stroke="#ffffff" stroke-width="1.5">' +
+              '<title>' + PeerReviewUtils.escapeHtml('Media global (' + s.text + '): ' + rawAvgVal.toFixed(1) + '/10 (' + gc + ' grupos)') + '</title>' +
+              '</circle>';
+          } else {
+            avgPts.push(cx + ',' + cy);
+          }
+
+          const lr = maxR + 22;
           const lx = cx + lr * cos;
           const ly = cy + lr * sin;
           let anchor = 'middle';
@@ -222,17 +260,20 @@
 
           const lines = PeerReviewUtils.wrapLabel(s.text, 16);
           const startY = ly - (lines.length - 1) * 6;
-          labelsMarkup += '<text x="' + lx.toFixed(1) + '" y="' + startY.toFixed(1) + '" text-anchor="' + anchor + '" font-size="11.5" font-weight="700" fill="#334155">';
+          labelsMarkup += '<text x="' + lx.toFixed(1) + '" y="' + startY.toFixed(1) + '" text-anchor="' + anchor + '" font-size="12.5" font-weight="700" fill="#334155">';
           lines.forEach(function (ln, li) {
-            labelsMarkup += '<tspan x="' + lx.toFixed(1) + '" dy="' + (li === 0 ? '0' : '14') + '">' + PeerReviewUtils.escapeHtml(ln) + '</tspan>';
+            labelsMarkup += '<tspan x="' + lx.toFixed(1) + '" dy="' + (li === 0 ? '0' : '15') + '">' + PeerReviewUtils.escapeHtml(ln) + '</tspan>';
           });
           labelsMarkup += '</text>';
         });
 
+        const avgPolyMarkup = hasValidAvgPts
+          ? '<polygon points="' + avgPts.join(' ') + '" fill="rgba(245, 158, 11, 0.10)" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"></polygon>'
+          : '';
         const polyMarkup = '<polygon points="' + dataPts.join(' ') + '" fill="rgba(79, 70, 229, 0.22)" stroke="var(--brand, #4f46e5)" stroke-width="2.5"></polygon>';
 
-        return '<svg class="radar-svg" viewBox="0 0 ' + size + ' ' + size + '" role="img" aria-label="Gráfico radar de valoraciones medias sobre 10">' +
-          gridMarkup + axesMarkup + polyMarkup + dotsMarkup + labelsMarkup +
+        return '<svg class="radar-svg" viewBox="0 0 ' + viewW + ' ' + viewH + '" role="img" aria-label="Gráfico radar de valoraciones medias sobre 10">' +
+          gridMarkup + axesMarkup + avgPolyMarkup + polyMarkup + avgDotsMarkup + dotsMarkup + labelsMarkup +
           '</svg>';
       },
 
@@ -841,23 +882,37 @@
       return answers;
     }
 
-    function renderFeedbackPanel(radarContainerId, summaryContainerId, textContainerId, data) {
+    const feedbackViewState = { student: null, teacher: null };
+
+    function renderFeedbackMetrics(radarContainerId, summaryContainerId, data, showAvg) {
       const questions = (data && data.questions) || [];
       const feedback = (data && data.feedback) || [];
-      const showTeacherHighlight = Boolean(
-        (data && Object.prototype.hasOwnProperty.call(data, 'highlightTeacherFeedback'))
-          ? data.highlightTeacherFeedback
-          : app.state.config.highlightTeacherFeedback
-      );
-
+      const classAverages = (data && data.classAverages) || null;
       const scaleQuestions = questions.filter(function (q) { return q.type === 'SCALE_1_10'; });
-      document.getElementById(radarContainerId).innerHTML = PeerReviewUtils.renderRadarSvgMarkup(scaleQuestions, feedback);
+
+      document.getElementById(radarContainerId).innerHTML = PeerReviewUtils.renderRadarSvgMarkup(
+        scaleQuestions,
+        feedback,
+        { showClassAverage: showAvg, classAverages: classAverages }
+      );
 
       const summaryEl = document.getElementById(summaryContainerId);
       summaryEl.innerHTML = '';
       const stats = PeerReviewUtils.computeScaleStats(scaleQuestions, feedback);
       stats.forEach(function (s) {
         const pct = Math.max(0, Math.min(100, s.avg * 10));
+        const avgEntry = showAvg && classAverages && classAverages[s.id];
+        const avgVal = avgEntry ? Number(avgEntry.avg) : NaN;
+        const hasAvg = Number.isFinite(avgVal) && avgVal >= 0 && avgVal <= 10;
+        const avgPct = hasAvg ? Math.max(0, Math.min(100, avgVal * 10)) : 0;
+
+        const tickHtml = hasAvg
+          ? '<div class="score-benchmark-tick" style="left:' + avgPct.toFixed(1) + '%;" title="' + esc('Media global: ' + avgVal.toFixed(1) + ' / 10 (' + (avgEntry.groupCount || 0) + ' grupos)') + '"></div>'
+          : '';
+        const benchmarkMetaHtml = hasAvg
+          ? '<span class="score-benchmark-meta">Media global: ' + avgVal.toFixed(1) + ' / 10</span>'
+          : '';
+
         const card = document.createElement('div');
         card.className = 'score-summary-item';
         card.innerHTML =
@@ -867,10 +922,54 @@
               (s.count > 0 ? (s.avg.toFixed(1) + ' / 10') : 'Sin datos') +
             '</span>' +
           '</div>' +
-          '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + pct + '%;"></div></div>' +
-          '<p style="margin:6px 0 0;font-size:12px;color:var(--text-muted);">' + s.count + (s.count === 1 ? ' valoración' : ' valoraciones') + '</p>';
+          '<div class="score-bar-track"><div class="score-bar-fill" style="width:' + pct + '%;"></div>' + tickHtml + '</div>' +
+          '<div class="score-meta-row">' +
+            '<span>' + s.count + (s.count === 1 ? ' valoración' : ' valoraciones') + '</span>' +
+            benchmarkMetaHtml +
+          '</div>';
         summaryEl.appendChild(card);
       });
+    }
+
+    function toggleFeedbackClassAverage(viewKey, checked) {
+      const state = feedbackViewState[viewKey];
+      if (!state) return;
+      const showAvg = Boolean(checked);
+      const legendAvg = document.getElementById(viewKey + '-legend-avg');
+      if (legendAvg) legendAvg.classList.toggle('hidden', !showAvg);
+      renderFeedbackMetrics(state.radarContainerId, state.summaryContainerId, state.data, showAvg);
+    }
+
+    function renderFeedbackPanel(viewKey, radarContainerId, summaryContainerId, textContainerId, data) {
+      const questions = (data && data.questions) || [];
+      const feedback = (data && data.feedback) || [];
+      const showTeacherHighlight = Boolean(
+        (data && Object.prototype.hasOwnProperty.call(data, 'highlightTeacherFeedback'))
+          ? data.highlightTeacherFeedback
+          : app.state.config.highlightTeacherFeedback
+      );
+
+      feedbackViewState[viewKey] = {
+        radarContainerId: radarContainerId,
+        summaryContainerId: summaryContainerId,
+        data: data
+      };
+
+      const hasClassAvg = Boolean(
+        data &&
+        data.showClassAverage &&
+        data.classAverages &&
+        Object.keys(data.classAverages).length > 0
+      );
+
+      const toolbar = document.getElementById(viewKey + '-radar-toolbar');
+      const avgCheckbox = document.getElementById(viewKey + '-toggle-class-avg');
+      const legendAvg = document.getElementById(viewKey + '-legend-avg');
+      if (toolbar) toolbar.classList.toggle('hidden', !hasClassAvg);
+      if (avgCheckbox) avgCheckbox.checked = hasClassAvg;
+      if (legendAvg) legendAvg.classList.toggle('hidden', !hasClassAvg);
+
+      renderFeedbackMetrics(radarContainerId, summaryContainerId, data, hasClassAvg);
 
       const textEl = document.getElementById(textContainerId);
       textEl.innerHTML = '';
@@ -970,6 +1069,7 @@
           document.getElementById('toggle-show-feedback').checked = Boolean(cfg.showFeedback);
           document.getElementById('toggle-allow-self-eval').checked = Boolean(cfg.allowSelfEval);
           document.getElementById('toggle-highlight-teacher').checked = Boolean(cfg.highlightTeacherFeedback);
+          document.getElementById('toggle-show-class-average').checked = Boolean(cfg.showClassAverage);
 
           this.populateGroupFilter();
           this.populateReviewerFilter();
@@ -1060,7 +1160,8 @@
           surveyActive: document.getElementById('toggle-survey-active').checked,
           showFeedback: document.getElementById('toggle-show-feedback').checked,
           allowSelfEval: document.getElementById('toggle-allow-self-eval').checked,
-          highlightTeacherFeedback: document.getElementById('toggle-highlight-teacher').checked
+          highlightTeacherFeedback: document.getElementById('toggle-highlight-teacher').checked,
+          showClassAverage: document.getElementById('toggle-show-class-average').checked
         };
 
         ui.showLoading();
@@ -1439,7 +1540,7 @@
 
         google.script.run
           .withSuccessHandler(function (data) {
-            renderFeedbackPanel('teacher-radar-container', 'teacher-score-summary', 'teacher-text-feedback', data);
+            renderFeedbackPanel('teacher', 'teacher-radar-container', 'teacher-score-summary', 'teacher-text-feedback', data);
             ui.hideLoading();
             ui.openModal('modal-group-report');
           })
@@ -2084,7 +2185,7 @@
         google.script.run
           .withSuccessHandler(function (data) {
             document.getElementById('student-feedback-subtitle').textContent = 'Resultados agregados para el grupo ' + (data.group || '');
-            renderFeedbackPanel('student-radar-container', 'student-score-summary', 'text-feedback-container', data);
+            renderFeedbackPanel('student', 'student-radar-container', 'student-score-summary', 'text-feedback-container', data);
             ui.hideLoading();
             ui.showView('feedback-results-view');
           })
@@ -2227,6 +2328,14 @@
         }
       });
       document.getElementById('survey-form').addEventListener('submit', function (e) { student.submitSurvey(e); });
+
+      // Comparación con media global en informes de evaluación
+      document.getElementById('teacher-toggle-class-avg').addEventListener('change', function (e) {
+        toggleFeedbackClassAverage('teacher', e.target.checked);
+      });
+      document.getElementById('student-toggle-class-avg').addEventListener('change', function (e) {
+        toggleFeedbackClassAverage('student', e.target.checked);
+      });
 
       // Modales: cierre con botón, backdrop y Escape
       document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
