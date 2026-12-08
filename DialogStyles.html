@@ -91,10 +91,20 @@
   }
 
   .dlg-progress {
+    flex-shrink: 0;
+    display: block;
     width: 100%;
-    height: 6px;
+    height: 3px;
+    border: none;
+    margin: 0;
     accent-color: var(--dlg-primary);
+    background: transparent;
     forced-color-adjust: none;
+  }
+
+  .dlg-progress.is-idle {
+    visibility: hidden;
+    opacity: 0;
   }
 
   .dlg-status {
@@ -126,6 +136,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     align-items: end;
+  }
+
+  .dlg-grid:last-child .dlg-field {
+    margin-bottom: 0;
   }
 
   .dlg-field {

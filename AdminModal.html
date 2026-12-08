@@ -15,8 +15,9 @@
       </div>
     </header>
 
+    <progress id="dlg-progress" class="dlg-progress" aria-label="Cargando estado"></progress>
+
     <main class="dlg-body" id="dlg-main" aria-busy="true">
-      <progress id="dlg-progress" class="dlg-progress" aria-label="Cargando estado"></progress>
       <div id="dlg-status" class="dlg-status" role="status" aria-live="polite"></div>
 
       <details class="dlg-card dlg-accordion" id="dlg-sheets-accordion">
@@ -54,24 +55,26 @@
           </div>
         </div>
 
-        <div class="dlg-field">
-          <label for="cfg-subtitle">Subtítulo</label>
-          <input type="text" id="cfg-subtitle" maxlength="140">
+        <div class="dlg-grid">
+          <div class="dlg-field">
+            <label for="cfg-subtitle">Subtítulo</label>
+            <input type="text" id="cfg-subtitle" maxlength="140">
+          </div>
+          <div class="dlg-field">
+            <label for="cfg-privacy">Enlace de privacidad (opcional, https://)</label>
+            <input type="url" id="cfg-privacy" placeholder="https://...">
+          </div>
         </div>
 
-        <div class="dlg-field">
-          <label for="cfg-privacy">Enlace de privacidad (opcional, https://)</label>
-          <input type="url" id="cfg-privacy" placeholder="https://...">
-        </div>
-
-        <div class="dlg-field">
-          <label for="cfg-domains">Dominios permitidos (opcional; vacío = todos)</label>
-          <input type="text" id="cfg-domains" placeholder="Vacío = todos los dominios">
-        </div>
-
-        <div class="dlg-field">
-          <label for="cfg-blacklist">Lista negra (correos bloqueados, separados por coma)</label>
-          <input type="text" id="cfg-blacklist" placeholder="usuario@dominio.com">
+        <div class="dlg-grid">
+          <div class="dlg-field">
+            <label for="cfg-domains">Dominios permitidos (opcional; vacío = todos)</label>
+            <input type="text" id="cfg-domains" placeholder="Vacío = todos los dominios">
+          </div>
+          <div class="dlg-field">
+            <label for="cfg-blacklist">Lista negra (correos, separados por coma)</label>
+            <input type="text" id="cfg-blacklist" placeholder="usuario@dominio.com">
+          </div>
         </div>
       </form>
     </main>
@@ -104,7 +107,7 @@
       const main = document.getElementById('dlg-main');
       const bar = document.getElementById('dlg-progress');
       main.setAttribute('aria-busy', busy ? 'true' : 'false');
-      bar.classList.toggle('hidden', !busy);
+      bar.classList.toggle('is-idle', !busy);
       ['btn-repair', 'btn-cache', 'btn-save'].forEach(function (id) {
         document.getElementById(id).disabled = busy;
       });

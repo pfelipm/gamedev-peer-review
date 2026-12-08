@@ -27,7 +27,7 @@ function onOpen(e) {
     .addItem('🌐 Abrir / Proyectar WebApp', 'menuOpenWebAppDialog')
     .addItem('🚀 Configurar URL de WebApp', 'menuShowDeployDialog')
     .addSeparator()
-    .addItem('Panel de administración', 'menuOpenAdminModal')
+    .addItem('⚙️ Panel de administración', 'menuOpenAdminModal')
     .addItem('Inicializar / Reparar hojas', 'menuSetupSheets')
     .addItem('Limpiar caché de ajustes', 'menuClearCache')
     .addSeparator()
@@ -53,7 +53,7 @@ function menuOpenWebAppDialog() {
   template.accentColor = validateHexColor_(cfg.primaryColor, DEFAULT_CONFIG_.primaryColor);
   const output = template.evaluate()
     .setWidth(540)
-    .setHeight(555);
+    .setHeight(595);
   SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
@@ -72,7 +72,7 @@ function menuShowDeployDialog() {
   template.dialogToken = token;
   const output = template.evaluate()
     .setWidth(620)
-    .setHeight(605);
+    .setHeight(630);
   SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
@@ -108,8 +108,8 @@ function menuOpenAdminModal() {
   template.dialogToken = token;
   template.accentColor = validateHexColor_(cfg.primaryColor, DEFAULT_CONFIG_.primaryColor);
   const output = template.evaluate()
-    .setWidth(580)
-    .setHeight(700);
+    .setWidth(640)
+    .setHeight(560);
   SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
@@ -138,12 +138,12 @@ function menuSetupSheets() {
   const adminEmail = assertSpreadsheetAdmin_('menuSetupSheets');
   const summary = Model_.setupDatabase_(adminEmail);
   const createdMsg = summary.createdSheets.length
-    ? ('Pestañas creadas: ' + summary.createdSheets.join(', '))
-    : 'Todas las pestañas ya existían.';
+    ? ('Creadas: ' + summary.createdSheets.join(', '))
+    : 'Todas las hojas ya existían';
   const keysMsg = summary.addedConfigKeys.length
-    ? ('Claves añadidas en Config: ' + summary.addedConfigKeys.join(', '))
-    : 'Sin claves nuevas pendientes en Config.';
-  SpreadsheetApp.getUi().alert('Estructura verificada.\n\n' + createdMsg + '\n' + keysMsg);
+    ? (' · Nuevas claves Config: ' + summary.addedConfigKeys.join(', '))
+    : '';
+  Model_.getDb_().toast(createdMsg + keysMsg + '.', 'Peer Review · Estructura', 6);
 }
 
 /**
