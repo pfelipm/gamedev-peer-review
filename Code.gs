@@ -316,6 +316,9 @@ function apiUpdateConfig(newConfig) {
  */
 function apiSaveQuestions(questions) {
   const ctx = requireTeacherAccess_('apiSaveQuestions', true);
+  if (ctx.config.structureLocked) {
+    throw new Error('STRUCTURE_LOCKED: La edición de estructura está bloqueada desde el Panel de control.');
+  }
   const saved = Model_.saveQuestions_(questions, ctx.identity.auditActor);
   return {
     success: true,
@@ -328,6 +331,9 @@ function apiSaveQuestions(questions) {
  */
 function apiSaveGroups(groups) {
   const ctx = requireTeacherAccess_('apiSaveGroups', true);
+  if (ctx.config.structureLocked) {
+    throw new Error('STRUCTURE_LOCKED: La edición de estructura está bloqueada desde el Panel de control.');
+  }
   const saved = Model_.saveGroups_(groups, ctx.identity.auditActor);
   return {
     success: true,
@@ -340,6 +346,9 @@ function apiSaveGroups(groups) {
  */
 function apiSaveStudents(students) {
   const ctx = requireTeacherAccess_('apiSaveStudents', true);
+  if (ctx.config.structureLocked) {
+    throw new Error('STRUCTURE_LOCKED: La edición de estructura está bloqueada desde el Panel de control.');
+  }
   const saved = Model_.saveStudents_(students, ctx.identity.auditActor);
   return {
     success: true,

@@ -36,6 +36,7 @@ const DEFAULT_CONFIG_ = Object.freeze({
   requireSelfEval: false,
   highlightTeacherFeedback: false,
   showClassAverage: false,
+  structureLocked: false,
   maintenanceMode: false,
   maintenanceMessage: 'La aplicación está temporalmente en mantenimiento. Vuelve a intentarlo en unos minutos.',
   appTitle: 'Peer Review · Playtesting',
@@ -52,7 +53,8 @@ const TEACHER_EDITABLE_CONFIG_KEYS_ = Object.freeze([
   'allowSelfEval',
   'requireSelfEval',
   'highlightTeacherFeedback',
-  'showClassAverage'
+  'showClassAverage',
+  'structureLocked'
 ]);
 
 const ADMIN_EDITABLE_CONFIG_KEYS_ = Object.freeze([
@@ -73,6 +75,7 @@ const BOOLEAN_CONFIG_KEYS_ = Object.freeze([
   'requireSelfEval',
   'highlightTeacherFeedback',
   'showClassAverage',
+  'structureLocked',
   'maintenanceMode'
 ]);
 
@@ -273,6 +276,7 @@ function normalizeConfigObject_(rawMap) {
     : false;
   cfg.highlightTeacherFeedback = parseBool_(src.highlightTeacherFeedback, DEFAULT_CONFIG_.highlightTeacherFeedback);
   cfg.showClassAverage = parseBool_(src.showClassAverage, DEFAULT_CONFIG_.showClassAverage);
+  cfg.structureLocked = parseBool_(src.structureLocked, DEFAULT_CONFIG_.structureLocked);
   cfg.maintenanceMode = parseBool_(src.maintenanceMode, DEFAULT_CONFIG_.maintenanceMode);
 
   const maintMsg = normalizeText_(src.maintenanceMessage, LIMITS_.MAX_TEXT_LENGTH);
@@ -342,6 +346,7 @@ function getTeacherSettings_(config) {
     requireSelfEval: Boolean(cfg.allowSelfEval && cfg.requireSelfEval),
     highlightTeacherFeedback: Boolean(cfg.highlightTeacherFeedback),
     showClassAverage: Boolean(cfg.showClassAverage),
+    structureLocked: Boolean(cfg.structureLocked),
     maintenanceMode: Boolean(cfg.maintenanceMode),
     maintenanceMessage: cfg.maintenanceMessage,
     blacklist: cfg.blacklist,

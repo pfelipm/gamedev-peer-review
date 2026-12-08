@@ -696,6 +696,7 @@
     const ui = {
       activeModalId: null,
       previousFocus: null,
+      pendingConfirmCallback: null,
 
       showLoading: function () {
         document.getElementById('loading-view').classList.remove('hidden');
@@ -730,11 +731,30 @@
         const modal = document.getElementById(targetId);
         if (modal) modal.classList.add('hidden');
         if (ui.activeModalId === targetId) ui.activeModalId = null;
+        if (targetId === 'modal-confirm-action') ui.pendingConfirmCallback = null;
         document.body.classList.remove('modal-open');
         if (ui.previousFocus && typeof ui.previousFocus.focus === 'function') {
           ui.previousFocus.focus();
         }
         ui.previousFocus = null;
+      },
+
+      confirmAction: function (opts) {
+        const o = opts || {};
+        document.getElementById('modal-confirm-title').textContent = o.title || 'Confirmar acción';
+        document.getElementById('modal-confirm-message').textContent = o.message || '';
+        const warnEl = document.getElementById('modal-confirm-warning');
+        if (o.warning) {
+          warnEl.textContent = o.warning;
+          warnEl.classList.remove('hidden');
+        } else {
+          warnEl.textContent = '';
+          warnEl.classList.add('hidden');
+        }
+        const okBtn = document.getElementById('btn-confirm-action-ok');
+        okBtn.textContent = o.confirmLabel || 'Eliminar';
+        ui.pendingConfirmCallback = typeof o.onConfirm === 'function' ? o.onConfirm : null;
+        ui.openModal('modal-confirm-action');
       },
 
       showToast: function (message, type) {
@@ -1152,6 +1172,7 @@
           this.renderQuestionsEditor(app.state.questions);
           this.renderGroupsEditor(app.state.groups);
           this.renderStudentsEditor(app.state.students);
+          this.applyStructureLockState();
 
           if (window.__INITIAL_QR_MODE__ && !this.initialQrOpened) {
             this.initialQrOpened = true;
@@ -1246,12 +1267,59 @@
             } else {
               Object.assign(app.state.config, newConfig);
             }
+            teacher.applyStructureLockState();
             teacher.renderParticipationMatrix();
             ui.hideLoading();
             ui.showToast('Ajustes guardados.', 'success');
           })
           .withFailureHandler(function (err) { app.onError(err); })
           .apiUpdateConfig(newConfig);
+      },
+
+      isStructureLocked: function () {
+        return Boolean(app.state.config && app.state.config.structureLocked);
+      },
+
+      applyStructureLockState: function () {
+        const locked = this.isStructureLocked();
+        const teacherView = document.getElementById('teacher-view');
+        if (teacherView) {
+          teacherView.classList.toggle('is-structure-locked', locked);
+        }
+        const lockBtn = document.getElementById('btn-toggle-structure-lock');
+        if (lockBtn) {
+          lockBtn.classList.toggle('is-locked', locked);
+          lockBtn.setAttribute('aria-pressed', locked ? 'true' : 'false');
+          lockBtn.textContent = locked ? '🔒 Edición bloqueada' : '🔓 Edición abierta';
+        }
+        ['#questions-container input, #questions-container select', '#groups-container input', '#students-table-body input, #students-table-body select'].forEach(function (sel) {
+          document.querySelectorAll(sel).forEach(function (el) {
+            el.disabled = locked;
+          });
+        });
+      },
+
+      toggleStructureLock: function () {
+        const nextLocked = !this.isStructureLocked();
+        ui.showLoading();
+        google.script.run
+          .withSuccessHandler(function (res) {
+            if (res && res.config) {
+              app.state.config = res.config;
+            } else {
+              app.state.config.structureLocked = nextLocked;
+            }
+            teacher.applyStructureLockState();
+            ui.hideLoading();
+            ui.showToast(
+              nextLocked
+                ? 'Edición bloqueada: cuestionario, grupos y estudiantes protegidos.'
+                : 'Edición desbloqueada: ya puedes modificar cuestionario, grupos y estudiantes.',
+              nextLocked ? 'info' : 'success'
+            );
+          })
+          .withFailureHandler(function (err) { app.onError(err); })
+          .apiUpdateConfig({ structureLocked: nextLocked });
       },
 
       nextQuestionId: function () {
@@ -1276,7 +1344,7 @@
         div.dataset.qid = q.id;
         div.innerHTML =
           '<div class="question-card-row">' +
-            '<div class="question-move-col">' +
+            '<div class="question-move-col edit-only">' +
               '<button type="button" class="icon-btn" data-q-action="up" title="Subir pregunta" aria-label="Subir pregunta">▲</button>' +
               '<button type="button" class="icon-btn" data-q-action="down" title="Bajar pregunta" aria-label="Bajar pregunta">▼</button>' +
             '</div>' +
@@ -1296,7 +1364,7 @@
                 '</label>' +
               '</div>' +
             '</div>' +
-            '<button type="button" class="btn btn-sm btn-danger-ghost" data-q-action="delete" title="Eliminar pregunta" aria-label="Eliminar pregunta">✕</button>' +
+            '<button type="button" class="btn btn-sm btn-danger-ghost edit-only" data-q-action="delete" title="Eliminar pregunta" aria-label="Eliminar pregunta">✕</button>' +
           '</div>';
         return div;
       },
@@ -1307,6 +1375,7 @@
         (questions || []).forEach(function (q) {
           container.appendChild(teacher.createQuestionCard(q));
         });
+        this.applyStructureLockState();
       },
 
       moveQuestion: function (card, direction) {
@@ -1319,6 +1388,10 @@
       },
 
       addQuestion: function () {
+        if (this.isStructureLocked()) {
+          ui.showToast('Desbloquea el candado del Panel de control para añadir preguntas.', 'info');
+          return;
+        }
         const container = document.getElementById('questions-container');
         const newQ = { id: this.nextQuestionId(), text: '', type: 'SCALE_1_10', required: true };
         const card = this.createQuestionCard(newQ);
@@ -1328,6 +1401,10 @@
       },
 
       saveQuestions: function () {
+        if (this.isStructureLocked()) {
+          ui.showToast('La edición está bloqueada desde el Panel de control.', 'info');
+          return;
+        }
         const cards = document.querySelectorAll('#questions-container .question-card');
         const questions = [];
         let missingText = false;
@@ -1368,6 +1445,7 @@
         (groups || []).forEach(function (g) {
           teacher.addGroup(g, true);
         });
+        this.applyStructureLockState();
       },
 
       updateImagePreview: function (input) {
@@ -1397,6 +1475,10 @@
       },
 
       addGroup: function (data, isSaved) {
+        if (!data && this.isStructureLocked()) {
+          ui.showToast('Desbloquea el candado del Panel de control para añadir grupos.', 'info');
+          return;
+        }
         const d = data || { code: '', name: '', gameTitle: '', image: '' };
         const container = document.getElementById('groups-container');
         const safeImg = PeerReviewUtils.isSafeHttpsUrl(d.image) ? d.image : '';
@@ -1410,7 +1492,7 @@
             '<div class="row-wrap" style="gap:6px;">' +
               '<button type="button" class="btn btn-sm" data-g-action="evaluate" title="Evaluar grupo">Evaluar</button>' +
               '<button type="button" class="btn btn-sm" data-g-action="report" title="Ver informe">Informe</button>' +
-              '<button type="button" class="btn btn-sm btn-danger-ghost" data-g-action="remove" title="Eliminar grupo" aria-label="Eliminar grupo">✕</button>' +
+              '<button type="button" class="btn btn-sm btn-danger-ghost edit-only" data-g-action="remove" title="Eliminar grupo" aria-label="Eliminar grupo">✕</button>' +
             '</div>' +
           '</div>' +
           '<div>' +
@@ -1448,6 +1530,10 @@
       },
 
       saveGroups: function () {
+        if (this.isStructureLocked()) {
+          ui.showToast('La edición está bloqueada desde el Panel de control.', 'info');
+          return;
+        }
         const cards = document.querySelectorAll('#groups-container .group-card');
         const groups = [];
         const seen = new Set();
@@ -1501,9 +1587,14 @@
         const tbody = document.getElementById('students-table-body');
         tbody.innerHTML = '';
         (students || []).forEach(function (s) { teacher.addStudentRow(s); });
+        this.applyStructureLockState();
       },
 
       addStudentRow: function (data) {
+        if (!data && this.isStructureLocked()) {
+          ui.showToast('Desbloquea el candado del Panel de control para añadir estudiantes.', 'info');
+          return;
+        }
         const d = data || { name: '', email: '', group: '' };
         const tbody = document.getElementById('students-table-body');
         const tr = document.createElement('tr');
@@ -1522,11 +1613,15 @@
           '<td><input type="text" class="input s-name" maxlength="200" placeholder="Nombre" value="' + esc(d.name || '') + '"></td>' +
           '<td><input type="email" class="input s-email" maxlength="200" placeholder="correo@ejemplo.edu" value="' + esc(d.email || '') + '"></td>' +
           '<td><select class="select s-group">' + groupOptions + '</select></td>' +
-          '<td style="text-align:right;"><button type="button" class="btn btn-sm btn-danger-ghost" data-s-action="remove">Eliminar</button></td>';
+          '<td class="edit-only" style="text-align:right;"><button type="button" class="btn btn-sm btn-danger-ghost" data-s-action="remove">Eliminar</button></td>';
         tbody.appendChild(tr);
       },
 
       importCSV: function () {
+        if (this.isStructureLocked()) {
+          ui.showToast('Desbloquea el candado del Panel de control para importar estudiantes.', 'info');
+          return;
+        }
         const inputEl = document.getElementById('csv-input');
         const feedbackEl = document.getElementById('csv-import-feedback');
         const parsed = PeerReviewUtils.parseStudentsImport(inputEl.value);
@@ -1590,6 +1685,10 @@
       },
 
       saveStudents: function () {
+        if (this.isStructureLocked()) {
+          ui.showToast('La edición está bloqueada desde el Panel de control.', 'info');
+          return;
+        }
         const rows = document.querySelectorAll('#students-table-body .student-row');
         const students = [];
         const seen = new Set();
@@ -2344,6 +2443,7 @@
       document.getElementById('btn-retry-init').addEventListener('click', function () { app.init(); });
 
       // Docente: controles y pestañas
+      document.getElementById('btn-toggle-structure-lock').addEventListener('click', function () { teacher.toggleStructureLock(); });
       document.getElementById('btn-open-qr-projector').addEventListener('click', function () { teacher.openQrProjector(); });
       document.getElementById('btn-copy-webapp-url').addEventListener('click', function () { teacher.copyWebAppUrl(); });
       document.getElementById('btn-download-webapp-qr').addEventListener('click', function () { teacher.downloadWebAppQrSvg(); });
@@ -2396,10 +2496,32 @@
         if (!btn) return;
         const card = btn.closest('.question-card');
         if (!card) return;
+        if (teacher.isStructureLocked()) return;
         const act = btn.dataset.qAction;
         if (act === 'up') teacher.moveQuestion(card, -1);
         else if (act === 'down') teacher.moveQuestion(card, 1);
-        else if (act === 'delete') card.remove();
+        else if (act === 'delete') {
+          const qId = String(card.dataset.qid || '');
+          const qText = card.querySelector('.q-text').value.trim();
+          const respCount = (app.state.responses || []).filter(function (r) {
+            return String(r.questionId) === qId;
+          }).length;
+          if (!qText && respCount === 0) {
+            card.remove();
+            return;
+          }
+          const qLabel = qText ? ('«' + qText + '» (' + qId + ')') : qId;
+          const warnParts = [];
+          if (respCount > 0) warnParts.push('Tiene ' + respCount + (respCount === 1 ? ' respuesta registrada' : ' respuestas registradas') + '.');
+          warnParts.push('El borrado definitivo se aplicará al pulsar «Guardar diseño del cuestionario».');
+          ui.confirmAction({
+            title: 'Eliminar pregunta',
+            message: '¿Seguro que quieres quitar la pregunta ' + qLabel + ' del cuestionario?',
+            warning: warnParts.join(' '),
+            confirmLabel: 'Quitar pregunta',
+            onConfirm: function () { card.remove(); }
+          });
+        }
       });
       document.getElementById('btn-add-question').addEventListener('click', function () { teacher.addQuestion(); });
       document.getElementById('btn-save-questions').addEventListener('click', function () { teacher.saveQuestions(); });
@@ -2412,7 +2534,42 @@
         if (!card) return;
         const act = btn.dataset.gAction;
         if (act === 'remove') {
-          card.remove();
+          if (teacher.isStructureLocked()) return;
+          const liveCode = card.querySelector('.g-code').value.trim();
+          const savedCode = card.dataset.savedCode || '';
+          const gameTitle = card.querySelector('.g-gametitle').value.trim();
+          const groupName = card.querySelector('.g-name').value.trim();
+          const targetCode = savedCode || liveCode;
+
+          if (!liveCode && !savedCode && !gameTitle && !groupName) {
+            card.remove();
+            return;
+          }
+
+          const studentCount = targetCode
+            ? (app.state.students || []).filter(function (s) { return String(s.group) === targetCode; }).length
+            : 0;
+          const reviewCount = targetCode
+            ? (new Set((app.state.responses || []).filter(function (r) {
+                return String(r.targetGroup) === targetCode && r.reviewerEmail;
+              }).map(function (r) { return String(r.reviewerEmail).toLowerCase(); }))).size
+            : 0;
+
+          const label = [targetCode || 'Sin código', gameTitle || groupName].filter(Boolean).join(' · ');
+          const warnParts = [];
+          if (studentCount > 0) warnParts.push(studentCount + (studentCount === 1 ? ' estudiante asignado' : ' estudiantes asignados'));
+          if (reviewCount > 0) warnParts.push(reviewCount + (reviewCount === 1 ? ' evaluación registrada' : ' evaluaciones registradas'));
+          const impactText = warnParts.length > 0
+            ? ('Atención: tiene ' + warnParts.join(' y ') + '. El cambio se aplicará en la hoja al pulsar «Guardar grupos».')
+            : 'El borrado definitivo se aplicará al pulsar «Guardar grupos».';
+
+          ui.confirmAction({
+            title: 'Eliminar grupo',
+            message: '¿Seguro que quieres quitar el grupo «' + label + '»?',
+            warning: impactText,
+            confirmLabel: 'Quitar grupo',
+            onConfirm: function () { card.remove(); }
+          });
           return;
         }
         const liveCode = card.querySelector('.g-code').value.trim();
@@ -2434,7 +2591,32 @@
       // Docente: estudiantes
       document.getElementById('students-table-body').addEventListener('click', function (e) {
         const btn = e.target.closest('button[data-s-action="remove"]');
-        if (btn) btn.closest('tr').remove();
+        if (!btn || teacher.isStructureLocked()) return;
+        const tr = btn.closest('tr');
+        if (!tr) return;
+        const name = tr.querySelector('.s-name').value.trim();
+        const email = tr.querySelector('.s-email').value.trim().toLowerCase();
+        if (!name && !email) {
+          tr.remove();
+          return;
+        }
+        const reviewCount = email
+          ? (new Set((app.state.responses || []).filter(function (r) {
+              return String(r.reviewerEmail).toLowerCase() === email && r.targetGroup;
+            }).map(function (r) { return String(r.targetGroup); }))).size
+          : 0;
+        const who = [name, email ? ('<' + email + '>') : ''].filter(Boolean).join(' ');
+        const warnParts = [];
+        if (reviewCount > 0) warnParts.push('Ha enviado ' + reviewCount + (reviewCount === 1 ? ' evaluación' : ' evaluaciones') + '.');
+        warnParts.push('El cambio se aplicará al pulsar «Guardar estudiantes».');
+
+        ui.confirmAction({
+          title: 'Eliminar estudiante',
+          message: '¿Seguro que quieres quitar del listado a ' + who + '?',
+          warning: warnParts.join(' '),
+          confirmLabel: 'Quitar estudiante',
+          onConfirm: function () { tr.remove(); }
+        });
       });
       document.getElementById('btn-import-csv').addEventListener('click', function () { teacher.importCSV(); });
       document.getElementById('btn-add-student').addEventListener('click', function () { teacher.addStudentRow(); });
@@ -2475,6 +2657,13 @@
       });
       document.getElementById('student-toggle-class-avg').addEventListener('change', function (e) {
         toggleFeedbackClassAverage('student', e.target.checked);
+      });
+
+      // Modal de confirmación reutilizable
+      document.getElementById('btn-confirm-action-ok').addEventListener('click', function () {
+        const cb = ui.pendingConfirmCallback;
+        ui.closeModal('modal-confirm-action');
+        if (typeof cb === 'function') cb();
       });
 
       // Modales: cierre con botón, backdrop y Escape

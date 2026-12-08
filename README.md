@@ -51,12 +51,15 @@ flowchart TD
 - **Sin dependencias CDN externas**: estilos CSS propios, tipografía del sistema y SVG inline; funciona con rapidez y cumple requisitos de privacidad en redes universitarias o escolares.
 
 ### Panel docente en tiempo real
-- **Controles operativos en vivo**: `Encuesta activa`, `Mostrar feedback al alumnado`, selector de **Autoevaluación** en 3 estados (`Desactivada` / `Opcional` / `Obligatoria`, retroactivo y no destructivo), `Destacar feedback docente`, `Mostrar media global al alumnado` y botón **Proyectar QR** a pantalla completa con fondo opaco para ocultar datos del alumnado al proyectar.
+- **Controles operativos en vivo**: `Encuesta activa`, `Mostrar feedback al alumnado`, selector de **Autoevaluación** en 3 estados (`Desactivada` / `Opcional` / `Obligatoria`, retroactivo y no destructivo), `Destacar feedback docente`, `Mostrar media global al alumnado`, botón **Proyectar QR** a pantalla completa con fondo opaco y candado **Edición abierta / Edición bloqueada** de guardado inmediato.
+- **Doble red de seguridad frente a ediciones accidentales**:
+  - **Candado global (`structureLocked`)**: desde el Panel de control se puede bloquear al instante la modificación de **Diseño del cuestionario**, **Grupos** y **Estudiantes** (las pestañas pasan a modo lectura limpiando los botones destructivos y manteniendo activos **Evaluar** e **Informe**, con rechazo también en el servidor).
+  - **Confirmación contextual al eliminar**: con la edición desbloqueada, quitar un grupo, pregunta o estudiante ya cumplimentado abre un diálogo de confirmación indicando su impacto (estudiantes asignados o evaluaciones ya registradas).
 - **Informe de grupo con comparativa global**: el profesorado dispone siempre de la **media global no ponderada** entre todos los grupos (media de las medias por grupo, para evitar sesgos cuando un equipo recibe más evaluaciones) tanto en el radar como en las tarjetas de barras, con casilla local para mostrarla u ocultarla al instante.
 - **Seguimiento de respuestas**: filtros por grupo y revisor, alternancia entre nombre y correo, ordenación cronológica y paginación.
 - **Matriz de participación**: tabla con cabecera y primera columna fijadas, columna de **Progreso (`x/y`)**, conmutación de profesorado, búsqueda en vivo por revisor (nombre o correo, insensible a tildes), filtro por grupo, casilla **Solo feedback incompleto** (respetando de forma retroactiva el modo de autoevaluación), ordenación asc/desc por **Revisor** y **Grupo**, botón **Notificar en Gmail** en CCO + **Copiar correos** sobre la selección filtrada (sin requerir scopes adicionales de Gmail) y **exportación CSV segura** (`1`, `0`, `OPC`, `N/A`, BOM UTF-8, RFC 4180 y protección contra *Formula Injection*).
 - **Diseño del cuestionario**: reordenación de preguntas conservando identificadores estables (`Q1`, `Q2`, ...) para no corromper respuestas históricas.
-- **Gestión de grupos y estudiantes**: importación CSV tolerante a `,`/`;` y comillas, validación `https://` de portadas y alta manual.
+- **Gestión de grupos y estudiantes**: importación CSV o pegado directo desde Google Sheets / Excel (tabuladores `\t`, coma o `;`, comillas, grupo opcional e ignorando cabecera), validación `https://` de portadas y alta manual.
 
 ---
 
@@ -151,6 +154,7 @@ flowchart TD
    - Cuando `highlightTeacherFeedback` es `false`, el servidor **omite** el campo `isTeacher` y baraja el orden de los comentarios anónimos enviados al alumnado.
    - Cuando `showClassAverage` es `false`, `apiGetMyGroupFeedback` **omite** por completo `classAverages` en la respuesta al alumnado (mientras el profesorado mantiene la referencia en su informe docente).
    - Todas las escrituras se ejecutan bajo `LockService.getScriptLock()` con reescritura atómica (sin borrar toda la hoja antes de escribir) y neutralización de *Formula Injection* (`^[=+\-@\t\r]` → prefijo `'`).
+   - Si `structureLocked` está activado, `apiSaveQuestions`, `apiSaveGroups` y `apiSaveStudents` rechazan cualquier cambio en servidor (`STRUCTURE_LOCKED`).
    - El frontend escapa todo contenido dinámico (`escapeHtml`) y valida enlaces externos e imágenes (`https://` estricto).
 6. **Modo simulación (`DEBUG`) *Fail-Safe***:
    - `DEV_IMPERSONATE_ENABLED_ = false` por defecto, requiere coincidencia con el desplegador (`realEmail === effectiveEmail`), muestra un banner persistente y bloquea cualquier escritura (`IMPERSONATION_READ_ONLY`).
@@ -193,13 +197,16 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 
 | Pestaña | Columnas | Descripción |
 | :--- | :--- | :--- |
-| `Config` | `Key`, `Value` | Ajustes operativos (`surveyActive`, `showFeedback`, `allowSelfEval`, `requireSelfEval`, `highlightTeacherFeedback`, `showClassAverage`), mantenimiento, branding (`appTitle`, `appSubtitle`, `primaryColor`, `privacyUrl`) y listas (`blacklist`, `allowedDomains`). |
+| `Config` | `Key`, `Value` | Ajustes operativos (`surveyActive`, `showFeedback`, `allowSelfEval`, `requireSelfEval`, `highlightTeacherFeedback`, `showClassAverage`, `structureLocked`), mantenimiento, branding (`appTitle`, `appSubtitle`, `primaryColor`, `privacyUrl`) y listas (`blacklist`, `allowedDomains`). |
 | `Profesorado` | `Email`, `Name` | Docentes con acceso completo al panel de control y evaluación. |
 | `Grupos` | `Code`, `Name`, `GameTitle`, `ImageURL` | Equipos y proyectos evaluados (imágenes opcionales `https://` en formato 4:3). |
 | `Estudiantes` | `Name`, `Email`, `GroupCode` | Alumnado autorizado y grupo al que pertenece. |
 | `Preguntas` | `ID`, `Text`, `Type`, `Required` | Cuestionario (`SCALE_1_10` o `TEXT`, obligatorio `TRUE`/`FALSE`). |
 | `Respuestas` | `Timestamp`, `ReviewerEmail`, `TargetGroup`, `QuestionID`, `AnswerValue` | Registro de evaluaciones emitidas. |
 | `Auditoría` | `Timestamp`, `Actor`, `Action`, `Details` | Trazabilidad de cambios administrativos, envíos y accesos denegados. |
+
+> [!TIP]
+> **Modelo de trabajo por edición o grupo:** se recomienda utilizar **1 copia de la hoja de cálculo + 1 despliegue WebApp por curso o sesión de *playtesting***. Para evitar borrados masivos accidentales en vivo, la WebApp no incluye botones de vaciado completo; las limpiezas o reinicios en bloque (vaciar `Estudiantes`, `Grupos` o `Respuestas`) se realizan directamente en Google Sheets, aprovechando **Deshacer** y el **Historial de versiones**.
 
 ---
 

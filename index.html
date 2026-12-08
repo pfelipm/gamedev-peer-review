@@ -71,7 +71,10 @@
 
         <!-- Panel de control rápido -->
         <section class="card" aria-labelledby="control-panel-heading">
-          <h2 id="control-panel-heading" style="margin:0 0 12px;font-size:18px;font-weight:700;">Panel de control</h2>
+          <div class="row-between" style="margin-bottom:12px;">
+            <h2 id="control-panel-heading" style="margin:0;font-size:18px;font-weight:700;">Panel de control</h2>
+            <button type="button" id="btn-toggle-structure-lock" class="btn btn-sm btn-lock" aria-pressed="false" title="Bloquear o desbloquear la edición de cuestionario, grupos y estudiantes">🔓 Edición abierta</button>
+          </div>
           <div class="row-between">
             <div class="toggle-list">
               <label class="toggle-label">
@@ -210,28 +213,37 @@
 
         <!-- Pestaña: Diseño -->
         <div id="teacher-tab-design" class="hidden stack-md">
+          <div class="structure-lock-banner hidden" role="status">
+            🔒 <strong>Edición bloqueada:</strong> desbloquea el candado en el Panel de control para modificar las preguntas.
+          </div>
           <div class="notice-warn">
             Cada pregunta conserva un identificador estable para no mezclar respuestas históricas al reordenar o editar enunciados.
           </div>
           <div id="questions-container" class="stack-md"></div>
-          <button type="button" id="btn-add-question" class="btn btn-dashed">+ Añadir pregunta</button>
-          <div style="display:flex;justify-content:flex-end;">
+          <button type="button" id="btn-add-question" class="btn btn-dashed edit-only">+ Añadir pregunta</button>
+          <div class="edit-only" style="display:flex;justify-content:flex-end;">
             <button type="button" id="btn-save-questions" class="btn btn-success">Guardar diseño del cuestionario</button>
           </div>
         </div>
 
         <!-- Pestaña: Grupos -->
         <div id="teacher-tab-groups" class="hidden stack-md">
+          <div class="structure-lock-banner hidden" role="status">
+            🔒 <strong>Edición bloqueada:</strong> puedes seguir evaluando y abriendo informes, pero añadir, editar o eliminar grupos está desactivado.
+          </div>
           <div id="groups-container" class="groups-editor-grid"></div>
-          <button type="button" id="btn-add-group" class="btn btn-dashed">+ Añadir grupo</button>
-          <div style="display:flex;justify-content:flex-end;">
+          <button type="button" id="btn-add-group" class="btn btn-dashed edit-only">+ Añadir grupo</button>
+          <div class="edit-only" style="display:flex;justify-content:flex-end;">
             <button type="button" id="btn-save-groups" class="btn btn-success">Guardar grupos</button>
           </div>
         </div>
 
         <!-- Pestaña: Estudiantes -->
         <div id="teacher-tab-students" class="hidden stack-md">
-          <section class="card stack-sm">
+          <div class="structure-lock-banner hidden" role="status">
+            🔒 <strong>Edición bloqueada:</strong> desbloquea el candado en el Panel de control para importar, editar o eliminar estudiantes.
+          </div>
+          <section class="card stack-sm edit-only">
             <h3 style="margin:0;font-size:18px;font-weight:700;">Importar estudiantes (CSV o pegar desde Sheets / Excel)</h3>
             <p style="margin:0;font-size:13px;color:var(--text-muted);">Formato: <code>Nombre, Correo, CódigoGrupo</code> (uno por línea; admite coma, punto y coma o tabulador; el grupo es opcional y se ignora la cabecera).</p>
             <textarea id="csv-input" class="textarea" rows="4" placeholder="Nombre Apellido, estudiante@ejemplo.edu, G01"></textarea>
@@ -250,18 +262,18 @@
                     <th>Nombre</th>
                     <th>Correo</th>
                     <th>Grupo</th>
-                    <th style="text-align:right;">Acción</th>
+                    <th class="edit-only" style="text-align:right;">Acción</th>
                   </tr>
                 </thead>
                 <tbody id="students-table-body"></tbody>
               </table>
             </div>
-            <div>
+            <div class="edit-only">
               <button type="button" id="btn-add-student" class="btn btn-sm">+ Añadir estudiante manualmente</button>
             </div>
           </section>
 
-          <div style="display:flex;justify-content:flex-end;">
+          <div class="edit-only" style="display:flex;justify-content:flex-end;">
             <button type="button" id="btn-save-students" class="btn btn-success">Guardar estudiantes</button>
           </div>
         </div>
@@ -458,6 +470,24 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-block" data-close-modal="modal-qr-projector">Cerrar proyector</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal reutilizable de confirmación -->
+  <div id="modal-confirm-action" class="modal-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="modal-confirm-title" aria-describedby="modal-confirm-message">
+    <div class="modal-panel confirm-modal-panel">
+      <div class="modal-header">
+        <h3 id="modal-confirm-title">Confirmar eliminación</h3>
+        <button type="button" class="icon-btn" data-close-modal="modal-confirm-action" aria-label="Cancelar y cerrar">✕</button>
+      </div>
+      <div class="modal-body stack-md">
+        <p id="modal-confirm-message" style="margin:0;font-size:15px;line-height:1.5;color:var(--text);"></p>
+        <div id="modal-confirm-warning" class="notice-warn hidden" style="font-size:13px;"></div>
+      </div>
+      <div class="modal-footer row-wrap" style="justify-content:flex-end;">
+        <button type="button" class="btn" data-close-modal="modal-confirm-action">Cancelar</button>
+        <button type="button" id="btn-confirm-action-ok" class="btn btn-danger">Eliminar</button>
       </div>
     </div>
   </div>

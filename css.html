@@ -305,6 +305,22 @@
     background: var(--danger-bg);
   }
 
+  .btn-danger {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #ffffff;
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    filter: brightness(0.92);
+  }
+
+  .btn-lock.is-locked {
+    background: var(--warn-bg);
+    border-color: #fcd34d;
+    color: var(--warn-fg);
+  }
+
   .btn-block {
     width: 100%;
   }
@@ -1351,6 +1367,38 @@
     padding: 10px 14px;
     border-radius: 10px;
     font-size: 13px;
+  }
+
+  .confirm-modal-panel {
+    max-width: 460px;
+  }
+
+  .structure-lock-banner {
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--warn-border);
+    color: var(--text);
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+
+  #teacher-view.is-structure-locked .edit-only {
+    display: none !important;
+  }
+
+  #teacher-view.is-structure-locked .structure-lock-banner {
+    display: block !important;
+  }
+
+  #teacher-view.is-structure-locked .question-card input,
+  #teacher-view.is-structure-locked .question-card select,
+  #teacher-view.is-structure-locked .group-card input,
+  #teacher-view.is-structure-locked .student-row input,
+  #teacher-view.is-structure-locked .student-row select {
+    background: var(--surface-muted);
+    color: var(--text-muted);
+    cursor: default;
   }
 
   /* QR Projector Modal */

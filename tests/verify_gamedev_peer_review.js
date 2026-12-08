@@ -812,6 +812,17 @@ function runVmSecurityAndRegressionSuite() {
   assert.strictEqual(selfEvalReqRes.config.requireSelfEval, true);
   gs.apiUpdateConfig({ allowSelfEval: false, requireSelfEval: false });
 
+  // 7c. Candado de estructura (structureLocked) bloquea mutaciones de preguntas, grupos y estudiantes
+  const lockOnRes = gs.apiUpdateConfig({ structureLocked: true });
+  assert.strictEqual(lockOnRes.config.structureLocked, true);
+  assert.throws(function () { gs.apiSaveQuestions([]); }, /STRUCTURE_LOCKED/);
+  assert.throws(function () { gs.apiSaveGroups([]); }, /STRUCTURE_LOCKED/);
+  assert.throws(function () { gs.apiSaveStudents([]); }, /STRUCTURE_LOCKED/);
+  // Lecturas de informes y desbloqueo siguen permitidos
+  assert.strictEqual(gs.apiGetGroupReport('101').groupCode, '101');
+  const lockOffRes = gs.apiUpdateConfig({ structureLocked: false });
+  assert.strictEqual(lockOffRes.config.structureLocked, false);
+
   // 8. LockService balanceado sin reentrancia
   const lockStats = gs.LockService && gs._state.getLockStats();
   assert.strictEqual(lockStats.isLocked, false, 'El bloqueo debe liberarse siempre');
