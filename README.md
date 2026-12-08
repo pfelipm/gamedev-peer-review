@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/banner.jpg" alt="GameDev Peer Review — Evaluación entre pares y playtesting de videojuegos" width="100%" />
+</p>
+
 # GameDev Peer Review (Google Apps Script + Google Sheets)
 
 Aplicación web autocontenida en **Google Apps Script (`HtmlService`)** ligada a **Google Sheets** para gestionar sesiones presenciales de *playtesting* y evaluación entre pares de proyectos de videojuegos, optimizada para **uso desde teléfono móvil** (alumnado) y panel de control en tiempo real (profesorado).
@@ -75,7 +79,10 @@ flowchart LR
 ├── css.html                         # Hoja de estilos mobile-first autocontenida
 ├── js.html                          # Lógica cliente, radar SVG nativo y exportador CSV
 ├── AdminModal.html                  # Modal de administración y mantenimiento en Sheets
+├── AboutDialog.html                 # Modal de atribución con banner WebP Base64 embebido
 ├── DialogStyles.html                # Estilos compartidos para diálogos de Sheets
+├── assets/
+│   └── banner.jpg                   # Banner gráfico pixel art del README (excluido de clasp)
 ├── tests/
 │   └── verify_gamedev_peer_review.js # Gate de verificación Node.js sin dependencias
 ├── .claspignore                     # Allowlist estricta para clasp push
@@ -108,7 +115,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 ### Opción A: Copia manual en el editor de Apps Script
 1. Crea una nueva hoja de cálculo en Google Sheets y abre **Extensiones → Apps Script**.
 2. En **Configuración del proyecto**, marca **Mostrar el archivo de manifiesto "appsscript.json" en el editor** y sustituye su contenido por [`appsscript.json`](appsscript.json).
-3. Crea los archivos de script (`Config.gs`, `Model.gs`, `Code.gs`) y los archivos HTML (`index`, `css`, `js`, `AdminModal`, `DialogStyles`) copiando el contenido correspondiente (y elimina `Código.gs` vacío si existiera).
+3. Crea los archivos de script (`Config.gs`, `Model.gs`, `Code.gs`) y los archivos HTML (`index`, `css`, `js`, `AdminModal`, `AboutDialog`, `DialogStyles`) copiando el contenido correspondiente (y elimina `Código.gs` vacío si existiera).
 4. Recarga la hoja de cálculo y ejecuta **🎮 Peer Review → Inicializar / Reparar hojas** para generar las pestañas y validaciones.
 5. Pulsa **Implementar → Nueva implementación → Aplicación web** con:
    - **Ejecutar como:** Yo (`USER_DEPLOYING`)

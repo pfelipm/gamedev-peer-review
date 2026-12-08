@@ -58,15 +58,14 @@
           <input type="url" id="cfg-privacy" placeholder="https://...">
         </div>
 
-        <div class="dlg-grid">
-          <div class="dlg-field">
-            <label for="cfg-domains">Dominios permitidos (separados por coma)</label>
-            <input type="text" id="cfg-domains" placeholder="uji.es">
-          </div>
-          <div class="dlg-field">
-            <label for="cfg-blacklist">Lista negra (correos bloqueados)</label>
-            <input type="text" id="cfg-blacklist" placeholder="usuario@dominio.com">
-          </div>
+        <div class="dlg-field">
+          <label for="cfg-domains">Dominios permitidos (opcional; vacío = todos)</label>
+          <input type="text" id="cfg-domains" placeholder="Vacío = todos los dominios">
+        </div>
+
+        <div class="dlg-field">
+          <label for="cfg-blacklist">Lista negra (correos bloqueados, separados por coma)</label>
+          <input type="text" id="cfg-blacklist" placeholder="usuario@dominio.com">
         </div>
       </form>
     </main>
@@ -128,6 +127,12 @@
       document.getElementById('cfg-privacy').value = cfg.privacyUrl || '';
       document.getElementById('cfg-domains').value = cfg.allowedDomains || '';
       document.getElementById('cfg-blacklist').value = cfg.blacklist || '';
+
+      const ownerDomain = summary && summary.ownerDomain ? String(summary.ownerDomain).trim() : '';
+      if (ownerDomain) {
+        document.getElementById('cfg-domains').placeholder = 'Vacío = todos (ej. ' + ownerDomain + ')';
+        document.getElementById('cfg-blacklist').placeholder = 'usuario@' + ownerDomain;
+      }
     }
 
     function loadStatus() {
@@ -188,12 +193,8 @@
 
       setBusy(true);
       google.script.run
-        .withSuccessHandler(function (res) {
-          setBusy(false);
-          if (res && res.config) {
-            renderSummary({ sheets: [], config: res.config });
-            loadStatus();
-          }
+        .withSuccessHandler(function () {
+          loadStatus();
           showStatus('Ajustes guardados y caché actualizada.', false);
         })
         .withFailureHandler(function (err) {

@@ -12,6 +12,13 @@
 const DEV_IMPERSONATE_ENABLED_ = false;
 const DEV_IMPERSONATE_EMAIL_ = '';
 
+const APP_NAME_ = 'GameDev Peer Review';
+const APP_VERSION_ = 'v2.0';
+const APP_REPO_URL_ = 'https://github.com/pfelipm/gamedev-peer-review';
+const APP_AUTHOR_NAME_ = 'Pablo Felip';
+const APP_AUTHOR_HANDLE_ = '@pfelipm';
+const APP_AUTHOR_URL_ = 'https://pablofelip.online/sobre-mi/';
+
 const SHEET_NAMES_ = Object.freeze({
   CONFIG: 'Config',
   TEACHERS: 'Profesorado',

@@ -25,7 +25,29 @@ function onOpen(e) {
     .addItem('Panel de administración', 'menuOpenAdminModal')
     .addItem('Inicializar / Reparar hojas', 'menuSetupSheets')
     .addItem('Limpiar caché de ajustes', 'menuClearCache')
+    .addSeparator()
+    .addItem('ℹ️ Acerca de Peer Review', 'menuShowAboutDialog')
     .addToUi();
+}
+
+/**
+ * Abre el modal de atribución y detalles técnicos del proyecto.
+ */
+function menuShowAboutDialog() {
+  assertSpreadsheetAdmin_('menuShowAboutDialog');
+  const cfg = Model_.getConfig_(false);
+  const template = HtmlService.createTemplateFromFile('AboutDialog');
+  template.VERSION = APP_VERSION_;
+  template.APP_NAME = APP_NAME_;
+  template.APP_REPO_URL = APP_REPO_URL_;
+  template.APP_AUTHOR_NAME = APP_AUTHOR_NAME_;
+  template.APP_AUTHOR_HANDLE = APP_AUTHOR_HANDLE_;
+  template.APP_AUTHOR_URL = APP_AUTHOR_URL_;
+  template.accentColor = validateHexColor_(cfg.primaryColor, DEFAULT_CONFIG_.primaryColor);
+  const output = template.evaluate()
+    .setWidth(490)
+    .setHeight(610);
+  SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
 /**
@@ -49,7 +71,7 @@ function menuOpenAdminModal() {
   template.dialogToken = token;
   const output = template.evaluate()
     .setWidth(580)
-    .setHeight(560);
+    .setHeight(610);
   SpreadsheetApp.getUi().showModalDialog(output, 'Administración · Peer Review');
 }
 

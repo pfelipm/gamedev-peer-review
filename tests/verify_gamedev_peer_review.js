@@ -31,6 +31,7 @@ const PUBLIC_FUNCTION_ALLOWLIST = [
   'menuOpenAdminModal',
   'menuSetupSheets',
   'menuClearCache',
+  'menuShowAboutDialog',
   'apiAdminGetStatus',
   'apiAdminRepairSheets',
   'apiAdminClearCache',
@@ -183,6 +184,10 @@ function runSyntaxAndAllowlistGate() {
       assert.ok(!/\b(?:alert|confirm|prompt)\s*\(/.test(sanitizedJs), file + ' no debe usar alert()/confirm()/prompt()');
     }
   });
+
+  const aboutHtml = readProjectFile('AboutDialog.html');
+  assert.ok(aboutHtml.includes('data:image/webp;base64,'), 'AboutDialog.html debe embeber su banner en WebP Base64');
+  assert.ok(!/<img[^>]+src=["']https?:/i.test(aboutHtml), 'AboutDialog.html no debe cargar imágenes externas');
 
   console.log('✓ Gate 2: Sintaxis, allowlist pública (' + foundPublic.length + ' endpoints) y cero CDNs OK');
 }
@@ -440,6 +445,7 @@ function createGasSandbox(opts) {
           createMenu: function () {
             const menu = {
               addItem: function () { return menu; },
+              addSeparator: function () { return menu; },
               addToUi: function () {}
             };
             return menu;
@@ -565,17 +571,26 @@ function runVmSecurityAndRegressionSuite() {
     function () { gs.apiGetGroupReport('G01'); },
     function () { gs.menuSetupSheets(); },
     function () { gs.menuClearCache(); },
-    function () { gs.menuOpenAdminModal(); }
+    function () { gs.menuOpenAdminModal(); },
+    function () { gs.menuShowAboutDialog(); }
   ].forEach(function (fn) {
     assert.throws(fn, /Acceso restringido|UNAUTHORIZED_ADMIN/);
   });
 
-  // 4. Defensa lateral: dialogToken ausente, forjado o de otro admin
+  // 4. Defensa lateral: dialogToken ausente, forjado o de otro admin y modal Acerca de
   gs._state.activeEmail = 'teacher@uni.edu';
+  gs.menuShowAboutDialog();
+  const aboutTmpl = gs._state.getLastModalTemplate();
+  assert.strictEqual(aboutTmpl._name, 'AboutDialog');
+  assert.strictEqual(aboutTmpl.APP_NAME, 'GameDev Peer Review');
+  assert.ok(aboutTmpl.VERSION && aboutTmpl.APP_REPO_URL && aboutTmpl.accentColor);
+
   gs.menuOpenAdminModal();
   const validToken = gs._state.getLastModalTemplate().dialogToken;
   assert.ok(validToken, 'menuOpenAdminModal debe emitir dialogToken');
-  assert.ok(gs.apiAdminGetStatus(validToken).sheets.length === 7);
+  const adminStatus = gs.apiAdminGetStatus(validToken);
+  assert.strictEqual(adminStatus.sheets.length, 7);
+  assert.strictEqual(adminStatus.ownerDomain, 'uni.edu');
 
   assert.throws(function () { gs.apiAdminGetStatus(''); }, /INVALID_DIALOG_TOKEN/);
   assert.throws(function () { gs.apiAdminRepairSheets('forged-token'); }, /INVALID_DIALOG_TOKEN/);
@@ -629,6 +644,12 @@ function runVmSecurityAndRegressionSuite() {
   const domState = gs.apiGetInitialState();
   assert.strictEqual(domState.status, 'UNAUTHORIZED');
   assert.strictEqual(domState.reason, 'DOMAIN_NOT_ALLOWED');
+
+  // Si allowedDomains está vacío, se permiten todos los dominios registrados
+  gs._state.activeEmail = 'teacher@uni.edu';
+  gs.apiAdminSaveMaintenance(validToken, { allowedDomains: '' });
+  gs._state.activeEmail = 'ext@other.org';
+  assert.strictEqual(gs.apiGetInitialState().status, 'OK');
 
   // 6. Validación en apiSubmitReview y encuesta cerrada / autoevaluación
   gs._state.activeEmail = 'student1@uni.edu';

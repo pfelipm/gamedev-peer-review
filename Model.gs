@@ -798,8 +798,20 @@ const Model_ = {
         rows: sh ? Math.max(0, sh.getLastRow() - 1) : 0
       };
     });
+    let ownerDomain = '';
+    try {
+      const owner = ss.getOwner();
+      ownerDomain = owner ? extractDomain_(owner.getEmail()) : '';
+    } catch (err) {
+      ownerDomain = '';
+    }
+    if (!ownerDomain) {
+      ownerDomain = extractDomain_(Session.getEffectiveUser().getEmail());
+    }
+
     return {
       sheets: sheets,
+      ownerDomain: ownerDomain,
       config: this.getConfig_(true)
     };
   }
