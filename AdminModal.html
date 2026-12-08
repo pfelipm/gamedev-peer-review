@@ -4,6 +4,7 @@
   <base target="_top">
   <meta charset="utf-8">
   <?!= include_('DialogStyles'); ?>
+  <style>:root { --dlg-primary: <?= accentColor ?>; }</style>
 </head>
 <body>
   <div class="dlg-shell">
@@ -18,10 +19,16 @@
       <progress id="dlg-progress" class="dlg-progress" aria-label="Cargando estado"></progress>
       <div id="dlg-status" class="dlg-status" role="status" aria-live="polite"></div>
 
-      <section class="dlg-card">
-        <h2>Estado del libro</h2>
-        <div id="dlg-sheets" class="dlg-sheet-list"></div>
-      </section>
+      <details class="dlg-card dlg-accordion" id="dlg-sheets-accordion">
+        <summary class="dlg-accordion-summary">
+          <span>Estado del libro</span>
+          <span class="dlg-summary-right">
+            <span id="dlg-sheets-badge" class="dlg-accordion-badge">Comprobando…</span>
+            <span class="dlg-chevron" aria-hidden="true">▾</span>
+          </span>
+        </summary>
+        <div id="dlg-sheets" class="dlg-sheet-list dlg-accordion-body"></div>
+      </details>
 
       <form id="dlg-form" class="dlg-card">
         <h2>Mantenimiento, branding y listas de acceso</h2>
@@ -116,6 +123,21 @@
         const badge = s.exists ? (s.rows + ' filas') : 'Pendiente';
         return '<div class="dlg-sheet-item"><span>' + escapeHtml(s.name) + '</span><strong>' + escapeHtml(badge) + '</strong></div>';
       }).join('');
+
+      const badgeEl = document.getElementById('dlg-sheets-badge');
+      const accordionEl = document.getElementById('dlg-sheets-accordion');
+      if (badgeEl) {
+        const total = sheets.length;
+        const present = sheets.filter(function (s) { return s.exists; }).length;
+        const allOk = total > 0 && present === total;
+        badgeEl.textContent = allOk
+          ? (present + '/' + total + ' hojas OK')
+          : (present + '/' + total + ' hojas · Faltan pestañas');
+        badgeEl.className = 'dlg-accordion-badge ' + (allOk ? 'is-ok' : 'is-warn');
+        if (!allOk && accordionEl) {
+          accordionEl.open = true;
+        }
+      }
 
       const cfg = (summary && summary.config) || {};
       document.getElementById('cfg-maintenance').checked = Boolean(cfg.maintenanceMode);

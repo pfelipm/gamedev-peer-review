@@ -18,9 +18,15 @@
     box-sizing: border-box;
   }
 
+  html,
   body {
+    height: 100%;
     margin: 0;
     padding: 0;
+    overflow: hidden;
+  }
+
+  body {
     font-family: var(--dlg-font);
     background: var(--dlg-bg);
     color: var(--dlg-text);
@@ -31,11 +37,13 @@
   .dlg-shell {
     display: flex;
     flex-direction: column;
-    min-height: 100vh;
+    height: 100%;
+    overflow: hidden;
   }
 
   .dlg-header {
-    background: linear-gradient(135deg, #4f46e5 0%, #6d28d9 100%);
+    flex-shrink: 0;
+    background: linear-gradient(135deg, var(--dlg-primary) 0%, #312e81 100%);
     color: #ffffff;
     padding: 14px 18px;
     display: flex;
@@ -57,11 +65,14 @@
   }
 
   .dlg-body {
-    padding: 16px 18px;
+    padding: 14px 18px;
     flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
   }
 
   .dlg-card {
@@ -152,6 +163,71 @@
     margin-bottom: 10px;
   }
 
+  .dlg-accordion-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--dlg-muted);
+    user-select: none;
+  }
+
+  .dlg-accordion-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .dlg-accordion-summary:focus-visible {
+    outline: 2px solid var(--dlg-primary);
+    outline-offset: 4px;
+    border-radius: 6px;
+  }
+
+  .dlg-summary-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dlg-accordion-badge {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: var(--dlg-muted);
+  }
+
+  .dlg-accordion-badge.is-ok {
+    background: var(--dlg-success-bg);
+    color: var(--dlg-success-fg);
+  }
+
+  .dlg-accordion-badge.is-warn {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  .dlg-chevron {
+    font-size: 14px;
+    transition: transform 0.16s ease;
+  }
+
+  .dlg-accordion[open] .dlg-chevron {
+    transform: rotate(180deg);
+  }
+
+  .dlg-accordion-body {
+    margin-top: 10px;
+  }
+
   .dlg-sheet-list {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -169,6 +245,7 @@
   }
 
   .dlg-footer {
+    flex-shrink: 0;
     padding: 12px 18px;
     background: var(--dlg-surface);
     border-top: 1px solid var(--dlg-border);

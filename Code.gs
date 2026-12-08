@@ -101,13 +101,15 @@ function menuShowAboutDialog() {
  */
 function menuOpenAdminModal() {
   const adminEmail = assertSpreadsheetAdmin_('menuOpenAdminModal');
+  const cfg = Model_.getConfig_(false);
   const token = createAdminDialogToken_(adminEmail);
 
   const template = HtmlService.createTemplateFromFile('AdminModal');
   template.dialogToken = token;
+  template.accentColor = validateHexColor_(cfg.primaryColor, DEFAULT_CONFIG_.primaryColor);
   const output = template.evaluate()
     .setWidth(580)
-    .setHeight(610);
+    .setHeight(640);
   SpreadsheetApp.getUi().showModalDialog(output, ' ');
 }
 
