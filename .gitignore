@@ -5,3 +5,7 @@
 node_modules/
 .DS_Store
 *.log
+*.gdsheet
+*.gddoc
+*.gdslides
+*.gsheet

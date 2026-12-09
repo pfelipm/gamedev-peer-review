@@ -94,6 +94,7 @@ function runManifestAndHygieneGate() {
   const gitIgnore = readProjectFile('.gitignore');
   assert.ok(gitIgnore.includes('.clasp*.json'), '.gitignore debe excluir .clasp*.json');
   assert.ok(gitIgnore.includes('.clasprc.json'), '.gitignore debe excluir .clasprc.json');
+  assert.ok(gitIgnore.includes('*.gdsheet'), '.gitignore debe excluir *.gdsheet');
   assert.ok(fs.existsSync(path.join(ROOT, '.clasp.json.example')), 'Debe existir .clasp.json.example');
   assert.ok(fs.existsSync(path.join(ROOT, '.github', 'workflows', 'verify.yml')), 'Debe existir workflow CI en .github/workflows/verify.yml');
 
@@ -101,6 +102,8 @@ function runManifestAndHygieneGate() {
   try {
     const trackedClasp = execFileSync('git', ['ls-files', '.clasp.json', '.clasprc.json'], { cwd: ROOT, encoding: 'utf8' }).trim();
     assert.strictEqual(trackedClasp, '', '.clasp.json y .clasprc.json nunca deben estar rastreados en Git');
+    const trackedDriveStubs = execFileSync('git', ['ls-files', '*.gdsheet', '*.gsheet', '*.gddoc', '*.gdslides'], { cwd: ROOT, encoding: 'utf8' }).trim();
+    assert.strictEqual(trackedDriveStubs, '', 'Los accesos directos locales de Drive/Insync (*.gdsheet) nunca deben estar rastreados en Git');
   } catch (err) {
     if (err && err.code === 'ERR_ASSERTION') throw err;
   }
@@ -118,17 +121,24 @@ function runManifestAndHygieneGate() {
       return !f.startsWith('.git') &&
         f !== '.clasp.json' &&
         f !== '.clasprc.json' &&
+        !/\.(gdsheet|gsheet|gddoc|gdslides)$/i.test(f) &&
         fs.statSync(path.join(ROOT, f)).isFile();
     })
     .concat([path.join('tests', 'verify_gamedev_peer_review.js')]);
 
+  const PUBLIC_TEMPLATE_SHEET_ID = '1oY8MsmCFSwZol6ktBcbomMmW4P4Oz0CbPnKnvdYIAkE';
   const emailScanRegex = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g;
-  const sheetIdUrlRegex = /docs\.google\.com\/spreadsheets\/d\/[A-Za-z0-9_-]{25,}/;
+  const sheetIdUrlRegex = /docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]{25,})/g;
   const driveIdUrlRegex = /drive\.google\.com\/(?:thumbnail\?id=|file\/d\/)[A-Za-z0-9_-]{15,}/;
 
   filesToScan.forEach(function (f) {
     const content = readProjectFile(f);
-    assert.ok(!sheetIdUrlRegex.test(content), 'URL de Google Sheets real detectada en ' + f);
+    let sm;
+    sheetIdUrlRegex.lastIndex = 0;
+    while ((sm = sheetIdUrlRegex.exec(content)) !== null) {
+      const isAllowedPublicTemplate = (f === 'README.md' && sm[1] === PUBLIC_TEMPLATE_SHEET_ID);
+      assert.ok(isAllowedPublicTemplate, 'URL de Google Sheets real detectada en ' + f + ': ' + sm[0]);
+    }
     assert.ok(!driveIdUrlRegex.test(content), 'URL de Drive real detectada en ' + f);
 
     let em;

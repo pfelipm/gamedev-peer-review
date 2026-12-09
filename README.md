@@ -215,7 +215,15 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 > [!WARNING]
 > Nunca subas tu `.clasp.json` (`scriptId`), correos reales de alumnado o IDs privados de Drive/Sheets a un repositorio público.
 
-### Opción A: copia manual en el editor de Apps Script
+### Opción A (recomendada): copia directa desde la plantilla en Google Sheets
+1. Haz una copia propia de la [**plantilla pública en Google Sheets**](https://docs.google.com/spreadsheets/d/1oY8MsmCFSwZol6ktBcbomMmW4P4Oz0CbPnKnvdYIAkE/copy) (o [ábrela primero en modo lectura](https://docs.google.com/spreadsheets/d/1oY8MsmCFSwZol6ktBcbomMmW4P4Oz0CbPnKnvdYIAkE/edit) y pulsa **Archivo → Hacer una copia**). Incluye el código completo y actualizado de la aplicación listo para usar.
+2. Recarga la copia si no aparece aún el menú personalizado y ejecuta **🎮 Peer Review → Inicializar / Reparar hojas** para autorizar los permisos mínimos y crear las 7 pestañas con sus validaciones.
+3. Abre **Extensiones → Apps Script** y pulsa **Implementar → Nueva implementación → Aplicación web** con:
+   - **Ejecutar como:** Yo (`USER_DEPLOYING`)
+   - **Quién tiene acceso:** Usuarios de tu dominio (`DOMAIN`)
+4. Copia la URL `/exec` generada, vuelve a la hoja de cálculo, abre **🎮 Peer Review → 🚀 Configurar URL de WebApp** y guárdala para habilitar **🌐 Abrir / Proyectar WebApp** (con código QR SVG y modo proyector `?qr=1`).
+
+### Opción B: copia manual en el editor de Apps Script
 1. Crea una nueva hoja de cálculo en Google Sheets y abre **Extensiones → Apps Script**.
 2. En **Configuración del proyecto**, marca **Mostrar el archivo de manifiesto "appsscript.json" en el editor** y sustituye su contenido por [`appsscript.json`](appsscript.json).
 3. Crea los archivos de script (`Config.gs`, `Model.gs`, `Code.gs`) y los archivos HTML (`index`, `css`, `js`, `AdminModal`, `DeployDialog`, `OpenWebAppDialog`, `QrCodeScript`, `AboutDialog`, `DialogStyles`) copiando el contenido correspondiente (y elimina `Código.gs` vacío si existiera).
@@ -225,7 +233,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
    - **Quién tiene acceso:** Usuarios de tu dominio (`DOMAIN`)
 6. Copia la URL `/exec` generada, abre **🎮 Peer Review → 🚀 Configurar URL de WebApp** y guárdala para habilitar **🌐 Abrir / Proyectar WebApp** (con código QR SVG y modo proyector `?qr=1` a pantalla completa).
 
-### Opción B: despliegue mediante `clasp`
+### Opción C: despliegue mediante `clasp`
 1. Clona este repositorio en tu equipo, instala y autentica `clasp` en local (`clasp login`).
 2. Copia [`.clasp.json.example`](.clasp.json.example) como `.clasp.json` (ignorado por `.gitignore`, al igual que cualquier variante `.clasp.*.json` para separar entornos `dev`/plantilla) e introduce tu `scriptId`.
 3. Ejecuta las pruebas locales y sube únicamente los archivos permitidos por `.claspignore`:
@@ -235,7 +243,7 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
    ```
 4. Recarga la hoja de cálculo, ejecuta **Inicializar / Reparar hojas**, publica la WebApp desde el editor de Apps Script y registra su URL en **🚀 Configurar URL de WebApp**.
 
-### Opción C: despliegue desde GitHub con *Google Apps Script GitHub Assistant*
+### Opción D: despliegue desde GitHub con *Google Apps Script GitHub Assistant*
 1. Haz *fork* de este repositorio en tu cuenta de GitHub (o impórtalo si prefieres mantener una copia privada).
 2. Instala en Chrome/Chromium la extensión [Google Apps Script GitHub Assistant](https://github.com/leonhartX/gas-github) y autentícala con tu cuenta de GitHub.
 3. Crea una nueva hoja de cálculo en Google Sheets, abre **Extensiones → Apps Script** y activa **Mostrar el archivo de manifiesto "appsscript.json" en el editor** en **Configuración del proyecto**.
