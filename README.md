@@ -188,7 +188,7 @@ flowchart TD
 
 ## Estructura de la hoja de cálculo
 
-El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no destructiva estas 7 pestañas y aplica reglas de validación:
+El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no destructiva estas 7 pestañas con sus reglas de validación (e incluye automáticamente al usuario inicial en `Profesorado`). **En el día a día apenas hace falta tocar la hoja de cálculo**: salvo añadir o ajustar docentes en `Profesorado`, toda la configuración (grupos, alumnado, cuestionario y controles en vivo) se gestiona directamente desde la WebApp, mientras el libro actúa como base de datos transparente y registro de auditoría.
 
 | Pestaña | Columnas | Descripción |
 | :--- | :--- | :--- |
@@ -199,6 +199,11 @@ El menú **🎮 Peer Review → Inicializar / Reparar hojas** crea de forma no d
 | `Preguntas` | `ID`, `Text`, `Type`, `Required` | Cuestionario (`SCALE_1_10` o `TEXT`, obligatorio `TRUE`/`FALSE`). |
 | `Respuestas` | `Timestamp`, `ReviewerEmail`, `TargetGroup`, `QuestionID`, `AnswerValue` | Registro de evaluaciones emitidas. |
 | `Auditoría` | `Timestamp`, `Actor`, `Action`, `Details` | Trazabilidad de cambios administrativos, envíos y accesos denegados. |
+
+<p align="center">
+  <img src="assets/sheets-animado.gif" alt="Recorrido por las pestañas de la hoja de cálculo (Config, Grupos, Preguntas y Auditoría)" width="88%" />
+  <br /><sub><em>Recorrido por la hoja de cálculo: pestañas <code>Config</code>, <code>Grupos</code>, <code>Preguntas</code> y <code>Auditoría</code></em></sub>
+</p>
 
 > [!TIP]
 > **Modelo de trabajo por edición o grupo:** se recomienda utilizar **1 copia de la hoja de cálculo + 1 despliegue WebApp por curso o sesión de *playtesting***. Para evitar borrados masivos accidentales en vivo, la WebApp no incluye botones de vaciado completo; las limpiezas o reinicios en bloque (vaciar `Estudiantes`, `Grupos` o `Respuestas`) se realizan directamente en Google Sheets, aprovechando **Deshacer** y el **Historial de versiones**.
