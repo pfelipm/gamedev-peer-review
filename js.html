@@ -598,7 +598,7 @@
       },
 
       init: function () {
-        ui.showLoading();
+        ui.showLoading('Cargando aplicación…');
         google.script.run
           .withSuccessHandler(function (data) { app.onInitSuccess(data); })
           .withFailureHandler(function (err) { app.onError(err); })
@@ -698,7 +698,11 @@
       previousFocus: null,
       pendingConfirmCallback: null,
 
-      showLoading: function () {
+      showLoading: function (message) {
+        const textEl = document.getElementById('loading-text');
+        if (textEl) {
+          textEl.textContent = message || 'Sincronizando datos…';
+        }
         document.getElementById('loading-view').classList.remove('hidden');
       },
 
@@ -1133,7 +1137,7 @@
       },
 
       loadDashboard: function () {
-        ui.showLoading();
+        ui.showLoading('Actualizando panel docente…');
         google.script.run
           .withSuccessHandler(function (data) { teacher.renderDashboard(data); })
           .withFailureHandler(function (err) { app.onError(err); })
@@ -1259,7 +1263,7 @@
           showClassAverage: document.getElementById('toggle-show-class-average').checked
         };
 
-        ui.showLoading();
+        ui.showLoading('Guardando configuración…');
         google.script.run
           .withSuccessHandler(function (res) {
             if (res && res.config) {
@@ -1301,7 +1305,7 @@
 
       toggleStructureLock: function () {
         const nextLocked = !this.isStructureLocked();
-        ui.showLoading();
+        ui.showLoading(nextLocked ? 'Bloqueando edición…' : 'Desbloqueando edición…');
         google.script.run
           .withSuccessHandler(function (res) {
             if (res && res.config) {
@@ -1425,7 +1429,7 @@
           return;
         }
 
-        ui.showLoading();
+        ui.showLoading('Guardando cuestionario…');
         google.script.run
           .withSuccessHandler(function (res) {
             if (res && res.questions) {
@@ -1564,7 +1568,7 @@
           groups.push({ code: code, name: name, gameTitle: gameTitle, image: image });
         }
 
-        ui.showLoading();
+        ui.showLoading('Guardando grupos…');
         google.script.run
           .withSuccessHandler(function (res) {
             if (res && res.groups) {
@@ -1711,7 +1715,7 @@
           students.push({ name: name, email: email, group: group });
         }
 
-        ui.showLoading();
+        ui.showLoading('Guardando estudiantes…');
         google.script.run
           .withSuccessHandler(function (res) {
             if (res && res.students) {
@@ -1736,7 +1740,7 @@
 
       viewGroupReport: function (groupCode) {
         if (!groupCode) return;
-        ui.showLoading();
+        ui.showLoading('Cargando informe del grupo…');
         document.getElementById('report-group-name').textContent = groupCode;
 
         google.script.run
@@ -1772,7 +1776,7 @@
         const submitBtn = form.querySelector('button[type="submit"]');
         if (submitBtn) submitBtn.disabled = true;
 
-        ui.showLoading();
+        ui.showLoading('Enviando evaluación…');
         google.script.run
           .withSuccessHandler(function () {
             ui.closeModal('modal-teacher-survey');
@@ -2154,7 +2158,7 @@
       },
 
       loadDashboard: function () {
-        ui.showLoading();
+        ui.showLoading('Cargando proyectos…');
         google.script.run
           .withSuccessHandler(function (data) { student.onDashboardData(data); })
           .withFailureHandler(function (err) { app.onError(err); })
@@ -2400,7 +2404,7 @@
         const submitBtn = form.querySelector('button[type="submit"]');
         if (submitBtn) submitBtn.disabled = true;
 
-        ui.showLoading();
+        ui.showLoading('Enviando evaluación…');
         google.script.run
           .withSuccessHandler(function () {
             ui.showView('student-view');
@@ -2420,7 +2424,7 @@
           return;
         }
 
-        ui.showLoading();
+        ui.showLoading('Cargando feedback del grupo…');
         google.script.run
           .withSuccessHandler(function (data) {
             document.getElementById('student-feedback-subtitle').textContent = 'Resultados agregados para el grupo ' + (data.group || '');
