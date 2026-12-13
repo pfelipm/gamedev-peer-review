@@ -62,6 +62,23 @@ flowchart TD
 - **Diseño del cuestionario**: reordenación de preguntas conservando identificadores estables (`Q1`, `Q2`, ...) para no corromper respuestas históricas.
 - **Gestión de grupos y estudiantes**: importación CSV o pegado directo desde Google Sheets / Excel (tabuladores `\t`, coma o `;`, comillas, grupo opcional e ignorando cabecera), validación `https://` de portadas y alta manual.
 
+### Guía de ajustes del panel docente
+
+Cada control del **Panel de control** de la WebApp tiene un efecto inmediato sobre lo que ve y puede hacer el alumnado (salvo el candado de edición, que se guarda al instante, los demás se aplican al pulsar **Guardar ajustes**):
+
+| Ajuste / Control | Clave en `Config` | Qué hace exactamente |
+| :--- | :--- | :--- |
+| **Encuesta activa** | `surveyActive` | Cuando está activada, el alumnado puede enviar y actualizar evaluaciones. Al desactivarla, se bloquean nuevos envíos del alumnado (en interfaz y servidor) mostrando *Encuesta cerrada*. El profesorado puede seguir evaluando en cualquier momento desde la pestaña **Grupos**. |
+| **Mostrar feedback al alumnado** | `showFeedback` | Habilita el acceso de cada estudiante al informe **únicamente de su propio grupo**: gráfico radar SVG, barras de media por criterio (`SCALE_1_10`) y **todos los comentarios escritos** (`TEXT`) recibidos. El servidor nunca envía nombres, correos ni marcas temporales, y devuelve los comentarios **barajados aleatoriamente** para preservar el anonimato. |
+| **Autoevaluación** (`Desactivada` / `Opcional` / `Obligatoria`) | `allowSelfEval`, `requireSelfEval` | Controla si el alumnado puede evaluar su propio equipo. En **Desactivada** su grupo queda oculto; en **Opcional** puede autoevaluarse pero no penaliza su progreso (`x/y`) ni aparece como incompleto; en **Obligatoria** cuenta como una entrega más. Es **retroactivo y no destructivo**: cambiar de modo recalcula el progreso al instante sin borrar respuestas previas. |
+| **Destacar feedback docente** | `highlightTeacherFeedback` | Si está activado, los comentarios de cuentas en `Profesorado` se marcan con la etiqueta **Feedback del profesorado**. Si está desactivado, se muestran mezclados como anónimos y el servidor omite por completo el indicador `isTeacher` en los datos enviados al alumnado. |
+| **Mostrar media global al alumnado** | `showClassAverage` | Superpone en el radar y en las barras del alumnado la **media global no ponderada** de toda la clase (media de las medias por grupo), con una casilla local para alternarla. Si está desactivada, el servidor omite `classAverages` al alumnado; el profesorado la ve siempre en su **Informe de grupo**. |
+| **🔓 Edición abierta / 🔒 Edición bloqueada** | `structureLocked` | Guardado inmediato. Bloquea las pestañas **Diseño del cuestionario**, **Grupos** y **Estudiantes** en modo lectura (con rechazo en servidor), manteniendo activos **Evaluar** e **Informe** durante la sesión en vivo. |
+| **📱 Proyectar QR** | — | Abre el proyector a pantalla completa (`?qr=1`) con fondo opaco y el código QR SVG nativo de la URL `/exec` registrada para facilitar el acceso desde móvil en el aula. |
+
+> [!NOTE]
+> **Anonimato en *Informe de grupo* frente a trazabilidad en *Seguimiento*:** en el modal **Informe de grupo** del panel docente los comentarios también se muestran **anónimos** (con la única etiqueta opcional de *Feedback del profesorado*), igual que los ve el equipo, para poder **proyectarlos en clase** sin exponer accidentalmente quién escribió cada valoración. Para consultar la autoría completa (nombre, correo, fecha/hora y respuestas exactas de cada entrega), el profesorado dispone de la pestaña **Seguimiento** y de la hoja `Respuestas` en Google Sheets.
+
 ---
 
 ## Recorrido visual
